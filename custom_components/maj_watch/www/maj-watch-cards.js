@@ -35,25 +35,12 @@ window.__majEditor = (schema, labels, help) => class extends HTMLElement {
 /* ===== collecteur ===== */
 {
 const G = (window.__majGH = window.__majGH || {});
-G.cfg = { reserve: 12, floor: 2, gap: 900, ttl: 900000, keep: 150 };
 G.st = G.st || { rem: null, lim: null, reset: 0, t: 0, err: '' };
-G.cache = G.cache || {}; G.q = G.q || []; G.busy = false; G.lock = G.lock || 0; G.bg = G.bg || {};
-G.upd = r => {
-  try {
-    const a = r.headers.get('x-ratelimit-remaining');
-    if (a !== null && a !== '') G.st = { rem: Number(a), lim: Number(r.headers.get('x-ratelimit-limit')), reset: Number(r.headers.get('x-ratelimit-reset')) * 1000, t: Date.now(), err: '' };
-  } catch (e) { }
-};
-G.rate = async (url, init) => {
-  if (G.srv) {
-    try { G.srvSt(await G.sv('maj_watch/status')); } catch (e) { G.srv = false; G.pt = Date.now(); }
-    if (G.srv) return { ok: true, status: 200, json: async () => ({ resources: { core: { limit: G.st.lim, remaining: G.st.rem, reset: G.st.reset / 1000 } } }) };
-  }
-  const r = await fetch(url || 'https://api.github.com/rate_limit', init || { headers: { Accept: 'application/vnd.github+json' } });
-  if (r.ok) {
-    try { const j = await r.clone().json(), c = (j.resources && j.resources.core) || j.rate || {}; G.st = { rem: c.remaining, lim: c.limit, reset: (c.reset || 0) * 1000, t: Date.now(), err: '' }; } catch (e) { }
-  }
-  return r;
+G.bg = G.bg || {};
+G.rate = async () => {
+  if (!(await G.up())) throw new Error('intégration MAJ Watch indisponible');
+  G.srvSt(await G.sv('maj_watch/status'));
+  return { ok: true, status: 200, json: async () => ({ resources: { core: { limit: G.st.lim, remaining: G.st.rem, reset: G.st.reset / 1000 } } }) };
 };
 G.sv = async (type, extra) => {
   const ha = document.querySelector('home-assistant'), h = ha && ha.hass;
@@ -69,60 +56,14 @@ G.probe = async () => {
   G.pt = Date.now();
   try { const s = await G.sv('maj_watch/status'); G.srv = true; G.srvSt(s); } catch (e) { }
 };
-G.paused = prio => {
-  if (G.srv) return false;
-  const now = Date.now();
-  if (G.lock > now) return true;
-  if (G.st.rem !== null && G.st.reset > now) return G.st.rem <= (prio === 0 ? G.cfg.floor : G.cfg.reserve);
-  return false;
-};
 G.mk = h => ({ status: h.status, ok: h.status >= 200 && h.status < 300, json: async () => JSON.parse(h.text || 'null'), text: async () => h.text || '' });
-G.fetch = (url, init) => {
+G.fetch = async (url, init) => {
   const prio = init && init.prio !== undefined ? init.prio : 2;
-  if (G.srv) {
-    return G.sv('maj_watch/github', { path: String(url).replace('https://api.github.com/', ''), prio: prio }).then(r => {
-      G.srvSt(r.rate);
-      if (r.paused && r.status === 429) { (window.__majMkt = window.__majMkt || {}).rl = Date.now(); throw new Error('limite GitHub atteinte'); }
-      return G.mk({ status: r.status, text: r.text });
-    });
-  }
-  const hit = G.cache[url];
-  if (hit && Date.now() - hit.t < G.cfg.ttl) return Promise.resolve(G.mk(hit));
-  if (G.paused(prio)) return Promise.reject(new Error('limite GitHub atteinte'));
-  return new Promise((res, rej) => {
-    const ex = G.q.filter(x => x.url === url)[0];
-    if (ex) { ex.w.push({ res: res, rej: rej }); ex.prio = Math.min(ex.prio, prio); }
-    else G.q.push({ url: url, headers: (init && init.headers) || {}, prio: prio, w: [{ res: res, rej: rej }] });
-    G.q.sort((a, b) => a.prio - b.prio);
-    G.pump();
-  });
-};
-G.pump = async () => {
-  if (G.busy) return;
-  G.busy = true;
-  while (G.q.length) {
-    const it = G.q.shift();
-    if (G.paused(it.prio)) { it.w.forEach(x => x.rej(new Error('limite GitHub atteinte'))); continue; }
-    try {
-      const r = await fetch(it.url, { headers: it.headers });
-      G.upd(r);
-      if (r.status === 403 || r.status === 429) {
-        G.lock = G.st.reset > Date.now() ? G.st.reset : Date.now() + 600000;
-        (window.__majMkt = window.__majMkt || {}).rl = Date.now();
-        it.w.forEach(x => x.res(G.mk({ status: r.status, text: '' })));
-      } else {
-        const text = await r.text(), h = { t: Date.now(), status: r.status, text: text };
-        if (r.status === 200 || r.status === 404) {
-          G.cache[it.url] = h;
-          const ks = Object.keys(G.cache);
-          if (ks.length > G.cfg.keep) ks.sort((a, b) => G.cache[a].t - G.cache[b].t).slice(0, ks.length - G.cfg.keep).forEach(k => { delete G.cache[k]; });
-        }
-        it.w.forEach(x => x.res(G.mk(h)));
-      }
-    } catch (e) { it.w.forEach(x => x.rej(e)); }
-    await new Promise(r => setTimeout(r, G.cfg.gap));
-  }
-  G.busy = false;
+  if (!(await G.up())) throw new Error('intégration MAJ Watch indisponible');
+  const r = await G.sv('maj_watch/github', { path: String(url).replace('https://api.github.com/', ''), prio: prio });
+  G.srvSt(r.rate);
+  if (r.paused && r.status === 429) { (window.__majMkt = window.__majMkt || {}).rl = Date.now(); throw new Error('limite GitHub atteinte'); }
+  return G.mk({ status: r.status, text: r.text });
 };
 G.tags = ['maj-prerelease-card', 'maj-fork-card', 'maj-histo-card'];
 G.tick = () => {

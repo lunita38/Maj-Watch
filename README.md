@@ -131,7 +131,7 @@ Les filtres et tris choisis sur les puces de la carte « Mises à jour » sont p
 ## Limites connues
 - Les applications qui partagent un même dépôt ne sont suivies que par les infos du dépôt (pas de versions ni de forks).
 - Les applications sans dépôt GitHub sont ignorées.
-- Les cartes s'actualisent via les entités `update` de HA et le marketplace : sans l'intégration chargée, elles passent par le navigateur et le quota GitHub public (60 requêtes par heure).
+- Toutes les requêtes GitHub passent par l'intégration : si elle n'est pas chargée, les cartes n'interrogent plus GitHub (les données de Home Assistant, comme les entités `update`, restent affichées).
 
 ## Licence
 À choisir (MIT par défaut conseillé).

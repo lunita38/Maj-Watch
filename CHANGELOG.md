@@ -6,7 +6,7 @@
 - **Collecte GitHub côté serveur** (éléments du marketplace et applications), cache persistant avec ETag, quota partagé, deux capteurs et commandes WebSocket administrateur.
 - **Les six cartes de la vue MAJ sont fournies par l'intégration** : En-tête, Mises à jour, Pré-versions, Projets abandonnés, Historique et Dépréciations. Elles se chargent toutes seules, sans ressource à ajouter.
 - **Éditeur visuel pour chaque carte** : titre, filtre et tri au chargement, seuils (stable périmée, inactivité, commits d'avance, période) et affichage des blocs ou des boutons. Chaque carte applique ses propres seuils.
-- Les cartes utilisent automatiquement le serveur pour GitHub dès que l'intégration est chargée (quota de 5 000 requêtes par heure avec jeton).
+- **Toutes les requêtes GitHub des cartes passent par l'intégration** (quota de 5 000 requêtes par heure avec jeton) : plus aucune requête n'est faite depuis le navigateur.
 - **Épingles** : épingle des éléments dans les cartes Mises à jour, Pré-versions et Projets abandonnés ; ils passent en tête et se filtrent avec une puce dédiée. Partagées entre appareils. L'Historique repère les mises à jour d'un élément épinglé (punaise, puce de filtre « Épinglées », compteur dans le résumé).
 - **Notes** sur les éléments (Mises à jour, Pré-versions, Projets abandonnés), affichées aussi dans l'Historique. Stockées côté serveur.
 - **Indicateurs de dépôt (GraphQL, avec jeton)** : archivé, renommé, introuvable, dernier commit, issues ouvertes, affichés dans Pré-versions et Projets abandonnés. Un dépôt archivé est listé dans Projets abandonnés même récemment mis à jour, avec une puce « Archivés ».
