@@ -6,7 +6,7 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.4.0
+## Dernière version : 1.1.0
 
 - **Notes** sur chaque élément (bouton note à côté de la punaise), visibles dans les listes et dans l'historique.
 - **Nouvelle carte « Tendances et données »** : historique long des mises à jour, dépôts qui ralentissent ou reprennent, consommation GitHub, export et import.
