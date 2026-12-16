@@ -6,12 +6,14 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "websocket_api"
+    "websocket_api",
+    "http",
+    "frontend"
   ],
   "documentation": "https://github.com/lunita38/maj-watch",
   "integration_type": "service",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/lunita38/maj-watch/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

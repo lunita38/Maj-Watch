@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
+from pathlib import Path
 
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
@@ -12,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN
+from .const import CARDS_URL, CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN, VERSION
 from .coordinator import MajWatchCoordinator
 from .github import GitHubClient
 from .websocket import async_register_commands
@@ -33,8 +36,12 @@ type MajWatchConfigEntry = ConfigEntry[MajWatchData]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Enregistre les commandes WebSocket utilisées par les cartes."""
+    """Enregistre les commandes WebSocket et sert les cartes du tableau de bord."""
     async_register_commands(hass)
+    js = Path(__file__).parent / "www" / "maj-watch-cards.js"
+    if js.is_file():
+        await hass.http.async_register_static_paths([StaticPathConfig(CARDS_URL, str(js), False)])
+        add_extra_js_url(hass, f"{CARDS_URL}?v={VERSION}")
     return True
 
 

@@ -18,6 +18,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 1. Marketplace (HACS) : ajoute ce dépôt comme dépôt personnalisé, catégorie « Intégration », puis installe-le.
 2. Redémarre Home Assistant.
 3. Paramètres → Appareils et services → Ajouter une intégration → « MAJ Watch ».
+4. Dans l'application mobile : Paramètres de l'app → Réinitialiser le cache du frontend, pour charger les cartes.
 
 ## Configuration
 - **Jeton GitHub (facultatif, recommandé)** : un jeton en lecture seule, sans aucune permission cochée.
@@ -25,10 +26,56 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
   Saisis-le uniquement dans le formulaire de l'intégration.
 - **Intervalle de collecte** : 10 à 240 minutes.
 
+## Cartes du tableau de bord
+
+Les six cartes sont fournies par l'intégration et chargées automatiquement (aucune ressource à ajouter).
+Elles apparaissent dans le sélecteur de cartes sous « MAJ » et se règlent depuis l'éditeur visuel (ou en YAML).
+Elles fonctionnent en thème clair comme en thème sombre.
+
+| Carte | Type | Rôle |
+|---|---|---|
+| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub. |
+| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur), filtres, tris, installation groupée. |
+| Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
+| Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
+| Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
+| Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
+
+### Options (éditeur visuel ou YAML)
+
+| Carte | Option | Défaut | Effet |
+|---|---|---|---|
+| Toutes | `title` | titre d'origine | Remplace le titre. |
+| En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
+| En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. |
+| Mises à jour | `show_filters`, `show_plan`, `show_skipped` | `true` | Filtres et tri, bloc « À prévoir », mises à jour ignorées. |
+| Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement. |
+| Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
+| Pré-versions | `recent_days` | `7` | Fenêtre du filtre « Récentes ». |
+| Projets abandonnés | `inactive_months` | `6` | Inactif depuis plus de N mois. |
+| Projets abandonnés | `min_commits` | `3` | Commits d'avance minimum d'un fork. |
+| Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement. |
+| Historique | `days` | `7` | Période affichée (1 à 90 jours). |
+| Historique | `default_filter` | `all` | Filtre au chargement. |
+| Dépréciations | `default_filter` | tous | Correctif affiché au chargement. |
+
+Exemple :
+
+```yaml
+type: custom:maj-fork-card
+title: Projets à surveiller
+inactive_months: 9
+min_commits: 5
+```
+
+Les filtres et tris que tu choisis sur les puces sont mémorisés et restent prioritaires sur les valeurs par défaut.
+Les réglages `old_months`, `recent_days`, `inactive_months` et `min_commits` s'appliquent à la vue entière (dernière carte chargée).
+
 ## Limites connues
 - Les applications qui partagent un même dépôt ne sont suivies que par les infos du dépôt (pas de versions ni de forks).
 - Les applications sans dépôt GitHub sont ignorées.
-- Les cartes de la vue MAJ ne sont pas incluses dans ce dépôt.
+- Les cartes s'actualisent via les entités `update` de HA et le marketplace : sans l'intégration chargée, elles passent par le navigateur et le quota GitHub public (60 requêtes par heure).
 
 ## Licence
 À choisir (MIT par défaut conseillé).

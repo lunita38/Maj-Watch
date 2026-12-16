@@ -1,0 +1,2029 @@
+/* MAJ Watch - cartes de la vue MAJ (fournies par l'intégration maj_watch) */
+(() => {
+
+/* ===== commun ===== */
+{
+
+window.__majE = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+window.__majEditor = (schema, labels, help) => class extends HTMLElement {
+  setConfig(c) { this._c = c || {}; this._r(); }
+  set hass(h) { this._h = h; if (this._f) this._f.hass = h; }
+  _r() {
+    if (!this._f) {
+      this._f = document.createElement('ha-form');
+      this._f.computeLabel = s => labels[s.name] || s.name;
+      this._f.computeHelper = s => help[s.name] || '';
+      this._f.addEventListener('value-changed', ev => {
+        ev.stopPropagation();
+        this._c = ev.detail.value;
+        this.dispatchEvent(new CustomEvent('config-changed', { detail: { config: this._c }, bubbles: true, composed: true }));
+      });
+      this.appendChild(this._f);
+    }
+    const dflt = {};
+    schema.forEach(s => { if (s.default !== undefined && s.default !== '') dflt[s.name] = s.default; });
+    this._f.hass = this._h;
+    this._f.schema = schema;
+    this._f.data = Object.assign({}, dflt, this._c);
+  }
+};
+
+}
+
+/* ===== collecteur ===== */
+{
+const G = (window.__majGH = window.__majGH || {});
+G.cfg = { reserve: 12, floor: 2, gap: 900, ttl: 900000, keep: 150 };
+G.st = G.st || { rem: null, lim: null, reset: 0, t: 0, err: '' };
+G.cache = G.cache || {}; G.q = G.q || []; G.busy = false; G.lock = G.lock || 0; G.bg = G.bg || {};
+G.upd = r => {
+  try {
+    const a = r.headers.get('x-ratelimit-remaining');
+    if (a !== null && a !== '') G.st = { rem: Number(a), lim: Number(r.headers.get('x-ratelimit-limit')), reset: Number(r.headers.get('x-ratelimit-reset')) * 1000, t: Date.now(), err: '' };
+  } catch (e) { }
+};
+G.rate = async (url, init) => {
+  if (G.srv) {
+    try { G.srvSt(await G.sv('maj_watch/status')); } catch (e) { G.srv = false; G.pt = Date.now(); }
+    if (G.srv) return { ok: true, status: 200, json: async () => ({ resources: { core: { limit: G.st.lim, remaining: G.st.rem, reset: G.st.reset / 1000 } } }) };
+  }
+  const r = await fetch(url || 'https://api.github.com/rate_limit', init || { headers: { Accept: 'application/vnd.github+json' } });
+  if (r.ok) {
+    try { const j = await r.clone().json(), c = (j.resources && j.resources.core) || j.rate || {}; G.st = { rem: c.remaining, lim: c.limit, reset: (c.reset || 0) * 1000, t: Date.now(), err: '' }; } catch (e) { }
+  }
+  return r;
+};
+G.sv = async (type, extra) => {
+  const ha = document.querySelector('home-assistant'), h = ha && ha.hass;
+  if (!h || !h.callWS) throw new Error('hass');
+  return h.callWS(Object.assign({ type: type }, extra || {}));
+};
+G.srvSt = s => {
+  if (s && s.limit) G.st = { rem: s.remaining, lim: s.limit, reset: (s.reset || 0) * 1000, t: Date.now(), err: '' };
+  G.tok = !!(s && s.authenticated);
+};
+G.probe = async () => {
+  if (G.srv || Date.now() - (G.pt || 0) < 300000) return;
+  G.pt = Date.now();
+  try { const s = await G.sv('maj_watch/status'); G.srv = true; G.srvSt(s); } catch (e) { }
+};
+G.paused = prio => {
+  if (G.srv) return false;
+  const now = Date.now();
+  if (G.lock > now) return true;
+  if (G.st.rem !== null && G.st.reset > now) return G.st.rem <= (prio === 0 ? G.cfg.floor : G.cfg.reserve);
+  return false;
+};
+G.mk = h => ({ status: h.status, ok: h.status >= 200 && h.status < 300, json: async () => JSON.parse(h.text || 'null'), text: async () => h.text || '' });
+G.fetch = (url, init) => {
+  const prio = init && init.prio !== undefined ? init.prio : 2;
+  if (G.srv) {
+    return G.sv('maj_watch/github', { path: String(url).replace('https://api.github.com/', ''), prio: prio }).then(r => {
+      G.srvSt(r.rate);
+      if (r.paused && r.status === 429) { (window.__majMkt = window.__majMkt || {}).rl = Date.now(); throw new Error('limite GitHub atteinte'); }
+      return G.mk({ status: r.status, text: r.text });
+    });
+  }
+  const hit = G.cache[url];
+  if (hit && Date.now() - hit.t < G.cfg.ttl) return Promise.resolve(G.mk(hit));
+  if (G.paused(prio)) return Promise.reject(new Error('limite GitHub atteinte'));
+  return new Promise((res, rej) => {
+    const ex = G.q.filter(x => x.url === url)[0];
+    if (ex) { ex.w.push({ res: res, rej: rej }); ex.prio = Math.min(ex.prio, prio); }
+    else G.q.push({ url: url, headers: (init && init.headers) || {}, prio: prio, w: [{ res: res, rej: rej }] });
+    G.q.sort((a, b) => a.prio - b.prio);
+    G.pump();
+  });
+};
+G.pump = async () => {
+  if (G.busy) return;
+  G.busy = true;
+  while (G.q.length) {
+    const it = G.q.shift();
+    if (G.paused(it.prio)) { it.w.forEach(x => x.rej(new Error('limite GitHub atteinte'))); continue; }
+    try {
+      const r = await fetch(it.url, { headers: it.headers });
+      G.upd(r);
+      if (r.status === 403 || r.status === 429) {
+        G.lock = G.st.reset > Date.now() ? G.st.reset : Date.now() + 600000;
+        (window.__majMkt = window.__majMkt || {}).rl = Date.now();
+        it.w.forEach(x => x.res(G.mk({ status: r.status, text: '' })));
+      } else {
+        const text = await r.text(), h = { t: Date.now(), status: r.status, text: text };
+        if (r.status === 200 || r.status === 404) {
+          G.cache[it.url] = h;
+          const ks = Object.keys(G.cache);
+          if (ks.length > G.cfg.keep) ks.sort((a, b) => G.cache[a].t - G.cache[b].t).slice(0, ks.length - G.cfg.keep).forEach(k => { delete G.cache[k]; });
+        }
+        it.w.forEach(x => x.res(G.mk(h)));
+      }
+    } catch (e) { it.w.forEach(x => x.rej(e)); }
+    await new Promise(r => setTimeout(r, G.cfg.gap));
+  }
+  G.busy = false;
+};
+G.tags = ['maj-prerelease-card', 'maj-fork-card', 'maj-histo-card'];
+G.tick = () => {
+  try {
+    const ha = document.querySelector('home-assistant'), h = ha && ha.hass;
+    if (!h || !h.states) return;
+    const L = window.__majLive || {};
+    G.tags.forEach(tag => {
+      const live = L[tag] && L[tag].isConnected;
+      if (live) {
+        if (G.bg[tag]) { try { G.bg[tag].disconnectedCallback(); } catch (e) { } delete G.bg[tag]; }
+        return;
+      }
+      if (!customElements.get(tag)) return;
+      if (!G.bg[tag]) {
+        const el = document.createElement(tag);
+        el._bg = true;
+        el.setConfig(tag === 'maj-histo-card' ? { days: 7 } : {});
+        G.bg[tag] = el;
+      }
+      G.bg[tag].hass = h;
+    });
+    G.probe();
+    if (!G.st.t || Date.now() - G.st.t > 120000) G.rate().catch(() => { });
+  } catch (e) { }
+};
+if (!G.iv) { G.iv = setInterval(G.tick, 30000); setTimeout(G.tick, 8000); }
+
+}
+
+/* ===== header ===== */
+{
+const MH = { BLU: 'hsl(205, 85%, 55%)', PUR: 'hsl(280, 60%, 58%)', AMB: 'hsl(38, 95%, 50%)', GRN: 'hsl(135, 55%, 42%)', RED: 'hsl(6, 85%, 56%)', GRY: 'hsl(220, 10%, 55%)', TEAL: 'hsl(188, 70%, 42%)' };
+class MajHeaderCard extends HTMLElement {
+  setConfig(c) {
+    this._c = c || {};
+    this._el = this._el || {};
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._render();
+  }
+  getCardSize() { return 4; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    if (Date.now() - (this._t || 0) < 4000) return;
+    this._t = Date.now();
+    this._rl();
+    this._render();
+  }
+  async _rl() {
+    if (Date.now() - (this._gt || 0) < 60000 || this._gb) return;
+    this._gt = Date.now(); this._gb = true;
+    try {
+      const r = await (window.__majGH ? window.__majGH.rate : fetch)('https://api.github.com/rate_limit', { headers: { Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json(), c = (j.resources && j.resources.core) || j.rate || {};
+      this._ghs = { rem: c.remaining, lim: c.limit, reset: (c.reset || 0) * 1000, err: '' };
+    } catch (er) { this._ghs = { err: String((er && er.message) || er) }; }
+    this._gb = false; this._render();
+  }
+  _ghPill() {
+    const s = this._ghs, M = window.__majMkt || {}, lk = M.rl && Date.now() - M.rl < 600000;
+    const hm = ms => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    let c = '#bdbdbd', t = 'GitHub …';
+    if (s && s.err) { c = '#ff5252'; t = 'GitHub injoignable'; }
+    else if (s && s.rem !== undefined) {
+      if (s.rem <= 0) { c = '#ff5252'; t = 'GitHub saturée · reprise ' + hm(s.reset); }
+      else if (s.rem <= 12) { c = '#ffb300'; t = 'GitHub ' + s.rem + '/' + s.lim + ' · pause'; }
+      else { c = '#66bb6a'; t = 'GitHub ' + s.rem + '/' + s.lim; }
+    } else if (lk) { c = '#ff5252'; t = 'GitHub saturée · reprise ' + hm(M.rl + 600000); }
+    return '<span data-act="rl" style="cursor:pointer;user-select:none;touch-action:manipulation;flex:none;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:800;white-space:nowrap;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3)"><span style="width:9px;height:9px;border-radius:5px;background:' + c + '"></span>' + this._esc(t) + '</span>';
+  }
+  _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  _deep(sel, root, out) {
+    root = root || document; out = out || [];
+    try {
+      root.querySelectorAll(sel).forEach(x => out.push(x));
+      root.querySelectorAll('*').forEach(x => { if (x.shadowRoot) this._deep(sel, x.shadowRoot, out); });
+    } catch (e) { }
+    return out;
+  }
+  _find(tag) {
+    const c = this._el[tag];
+    if (c && c.isConnected) return c;
+    const r = this._deep(tag)[0] || null;
+    this._el[tag] = r;
+    return r;
+  }
+  _stats() {
+    const h = this._hass, S = { n: 0, maj: 0, pre: 0, sec: 0, auto: 0 };
+    const PRE = /^v?\d+(?:[.]\d+)+[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
+    const ANA = window.__majAna || {}, FL = window.__majPreFlag || {};
+    const num = x => { const m = String(x == null ? '' : x).trim().match(/^v?(\d+(?:[.]\d+)*)/i); return m ? m[1].split('.').map(Number) : null; };
+    const sch = h.states['sensor.scheduled_installs_update_manager'];
+    const sc = {}; if (sch && sch.attributes && Array.isArray(sch.attributes.entities)) sch.attributes.entities.forEach(i => { if (i && i.entity_id) sc[i.entity_id] = 1; });
+    Object.keys(h.states).forEach(id => {
+      if (id.indexOf('update.') !== 0) return;
+      const s = h.states[id], a = s.attributes || {};
+      if (s.state !== 'on' && !a.in_progress) return;
+      S.n++;
+      const p = num(a.installed_version), q = num(a.latest_version);
+      if (p && q && (q[0] || 0) !== (p[0] || 0)) S.maj++;
+      const lv = String(a.latest_version == null ? '' : a.latest_version);
+      if (PRE.test(lv) || (FL[id] && FL[id] === lv)) S.pre++;
+      const an = ANA[id + '|' + a.latest_version + '|' + a.installed_version];
+      if (an && (an.sec || an.hot)) S.sec++;
+      if (sc[id]) S.auto++;
+    });
+    return S;
+  }
+  _render() {
+    if (!this._root || !this._hass) return;
+    const e = this._esc.bind(this);
+    const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+    const ic = (i, s) => '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0"><ha-icon icon="' + i + '" style="display:flex;width:' + s + 'px;height:' + s + 'px;--mdc-icon-size:' + s + 'px"></ha-icon></span>';
+    const circ = (c, i, s) => '<span style="width:' + s + 'px;height:' + s + 'px;border-radius:' + s / 2 + 'px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c + ' 16%, transparent);color:' + mx(c) + '">' + ic(i, Math.round(s * 0.58)) + '</span>';
+    const btn = (act, txt, i, c, dis) => '<span data-act="' + act + '" style="cursor:' + (dis ? 'default' : 'pointer') + ';user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:5px;padding:6px 14px;border-radius:16px;font-size:12px;font-weight:800;opacity:' + (dis ? '.6' : '1') + ';color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)">' + ic(i, 16) + e(txt) + '</span>';
+    const ghp = this._ghPill();
+    const bb = (act, txt, i, bg, dis) => '<span data-act="' + act + '" style="cursor:' + (dis ? 'default' : 'pointer') + ';user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:5px 11px 5px 8px;border-radius:15px;font-size:11.5px;font-weight:800;color:#fff;opacity:' + (dis ? '.55' : '1') + ';background:' + bg + ';border:1px solid rgba(255,255,255,.3)">' + ic(i, 15) + e(txt) + '</span>';
+    const chip = (t, c) => '<span style="padding:0 7px;border-radius:9px;font-size:10.5px;font-weight:800;line-height:17px;white-space:nowrap;color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + e(t) + '</span>';
+    const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+    const S = this._stats();
+    const pe = this._find('maj-prerelease-card'), de = this._find('maj-deprec-card'), he = this._find('maj-histo-card');
+    let np = null, dep = null, urg = 0, ev = null, man = 0, aut = 0, sus = 0;
+    try { if (pe && pe._items) np = pe._items().length; } catch (er) { }
+    try { if (de && de._data && de._items) { const it = de._items(); dep = it.length; urg = it.filter(g => de._urg(g).l === 'Urgent').length; } } catch (er) { }
+    try { if (he && Array.isArray(he._ev)) { ev = he._ev.length; aut = he._ev.filter(x => x.auto).length; man = he._ev.filter(x => !x.dock && !x.fail && !x.auto).length; sus = he._ev.filter(x => he._flags(x).some(f => f[2])).length; } } catch (er) { }
+    const sc = pe && pe._scanning ? (pe._prog ? pe._prog.i + '/' + pe._prog.n : '…') : '';
+    const tile = (tag, c, icn, label, big, chips) => '<div data-act="go" data-t="' + tag + '" style="cursor:pointer;user-select:none;touch-action:manipulation;min-width:0;padding:8px 10px;border-radius:12px;border-left:4px solid ' + c + ';background:color-mix(in srgb, ' + c + ' 10%, transparent)"><div style="display:flex;align-items:center;gap:6px">' + circ(c, icn, 22) + '<span style="flex:1;min-width:0;font-size:10.5px;font-weight:800;letter-spacing:.2px;text-transform:uppercase;color:var(--secondary-text-color);line-height:1.15;overflow-wrap:anywhere">' + e(label) + '</span><span style="font-size:24px;font-weight:800;line-height:1;color:' + mx(c) + '">' + big + '</span></div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:17px">' + chips.filter(z => z).join('') + '</div></div>';
+    const t1 = tile('maj-updates-card', S.n ? MH.AMB : MH.GRN, S.n ? 'mdi:package-up' : 'mdi:check-circle-outline', 'En attente', S.n, S.n ? [S.maj ? chip(S.maj + ' maj.', MH.RED) : '', S.sec ? chip(S.sec + ' sécu', MH.RED) : '', S.pre ? chip(S.pre + ' pré', MH.PUR) : '', S.auto ? chip(S.auto + ' auto', MH.TEAL) : ''] : [chip('à jour', MH.GRN)]);
+    const t2 = tile('maj-prerelease-card', np ? MH.PUR : MH.GRY, 'mdi:flask-outline', 'Pré-vers.', sc ? sc : (np === null ? '…' : np), [sc ? chip('analyse…', MH.PUR) : '']);
+    const dc = dep === null ? MH.GRY : (urg ? MH.RED : (dep ? MH.BLU : MH.GRN));
+    const t3 = tile('maj-deprec-card', dc, 'spook:shape-clock', 'Dépréc.', dep === null ? '…' : dep, [urg ? chip(urg + ' urg.', MH.RED) : '', dep === 0 ? chip('RAS', MH.GRN) : '']);
+    const t4 = tile('maj-histo-card', MH.BLU, 'mdi:history', 'Historique', ev === null ? '…' : ev, ev ? [man ? chip(man + ' man.', MH.BLU) : '', aut ? chip(aut + ' auto', MH.TEAL) : '', sus ? chip(sus + ' susp.', MH.RED) : ''] : []);
+    const upd = this._last ? 'actualisé à ' + new Date(this._last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
+    this._root.innerHTML = '<div style="border-radius:14px;overflow:hidden;border:1px solid var(--divider-color);background:color-mix(in srgb, var(--primary-text-color) 4%, var(--card-background-color))"><div style="background:linear-gradient(135deg,#546e7a,#37474f);padding:12px 14px;color:#fff"><div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:19px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.18)">' + ic('mdi:update', 22) + '</span><div style="min-width:0;flex:1"><div style="font-size:17px;font-weight:800;letter-spacing:.3px;line-height:1.1">' + e(this._c.title || 'Mises à jour') + '</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">' + e(this._busy ? 'Actualisation en cours…' : (upd || 'Touche une tuile pour y aller')) + '</div></div>' + (this._c.show_quota === false ? '' : ghp) + '</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + (this._c.show_refresh === false ? '' : bb('all', this._busy ? '…' : 'Actualiser', 'mdi:refresh', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_purge === false ? '' : bb('purge', 'Purger', 'mdi:delete-sweep-outline', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_restart === false ? '' : bb('restart', 'Redémarrer', 'mdi:restart', 'rgba(255,152,0,.55)', this._busy)) + '</div></div><div style="padding:10px 12px">'
+      + '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px">' + t1 + t2 + t3 + t4 + '</div>'
+      
+      + (this._msg ? '<div style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ' + (this._msg.ok ? MH.GRN : MH.RED) + ' 14%, transparent)">' + e(this._msg.text) + '</div>' : '') + '</div></div>';
+  }
+  _flash(ok, text) {
+    this._msg = { ok: ok, text: text };
+    this._render();
+    clearTimeout(this._mt);
+    this._mt = setTimeout(() => { this._msg = null; this._render(); }, 15000);
+  }
+  _go(tag) {
+    const el = this._find(tag);
+    if (!el) { this._flash(false, 'Carte introuvable sur cette vue.'); return; }
+    el.style.scrollMarginTop = '72px';
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  async _all() {
+    if (this._busy) return;
+    this._busy = true; this._render();
+    const out = [];
+    try {
+      window.__majNotes = {}; window.__majAna = {};
+      if (window.__majRep) window.__majRep.t = 0;
+      if (window.__majTok) window.__majTok.t = 0;
+      if (window.__majMkt) window.__majMkt._rp = null;
+      this._deep('maj-updates-card').forEach(c => { try { c._render(); } catch (er) { } });
+      out.push('MAJ en attente');
+      const de = this._find('maj-deprec-card'), he = this._find('maj-histo-card'), pe = this._find('maj-prerelease-card');
+      const jobs = [];
+      if (de && de._load) { jobs.push(de._load()); out.push('dépréciations'); }
+      if (he && he._fetch) { he._loading = false; jobs.push(he._fetch()); out.push('historique'); }
+      await Promise.allSettled(jobs);
+      if (pe && pe._scan && !pe._scanning) { pe._scan(true); out.push('pré-versions (analyse en arrière-plan)'); }
+      this._last = Date.now();
+      this._busy = false;
+      this._flash(true, 'Actualisé : ' + out.join(', ') + '.');
+    } catch (er) { this._busy = false; this._flash(false, 'Échec : ' + String((er && er.message) || er)); }
+  }
+  async _restart() {
+    if (this._busy) return;
+    const h = this._hass;
+    this._busy = true; this._render();
+    let bad = '';
+    try {
+      const r = await h.callWS({ type: 'config/core/check_config' });
+      if (r && r.result && r.result !== 'valid') bad = String(r.errors || 'configuration invalide');
+    } catch (er) { bad = ''; }
+    this._busy = false; this._render();
+    if (bad) { this._flash(false, 'Redémarrage annulé, configuration invalide : ' + bad); return; }
+    if (this._c.confirm_restart !== false && !window.confirm('Redémarrer Home Assistant ?\n\nLa configuration a été vérifiée (valide). L’interface sera indisponible une à deux minutes.')) return;
+    try { await h.callService('homeassistant', 'restart'); this._flash(true, 'Redémarrage demandé : l’interface va se déconnecter puis revenir.'); }
+    catch (er) { this._flash(false, 'Échec du redémarrage : ' + String((er && er.message) || er)); }
+  }
+  async _purge() {
+    if (this._busy) return;
+    const h = this._hass;
+    const sz = async k => { try { const r = await h.callWS({ type: 'frontend/get_user_data', key: k }); return r && r.value ? Math.round(JSON.stringify(r.value).length / 1024) : 0; } catch (er) { return 0; } };
+    const a = await sz('majh_store'), b = await sz('majp_store');
+    if (!window.confirm('Purger toutes les mémoires de la vue MAJ ?\n\n• Changelogs de l’historique : ' + a + ' Ko\n• Analyse des pré-versions : ' + b + ' Ko\n• Caches de la page (changelogs, analyses, jetons)\n\nTout sera relu depuis GitHub et Home Assistant (la première analyse des pré-versions est un peu longue).')) return;
+    this._busy = true; this._render();
+    try {
+      const he = this._find('maj-histo-card'), pe = this._find('maj-prerelease-card');
+      if (he) { clearTimeout(he._ssT); he._nst = {}; he._fxm = {}; he._notes = {}; he._rl = 0; }
+      if (pe) { clearTimeout(pe._ssT); pe._st = { v: 1, repos: {}, notes: {} }; pe._nl = {}; }
+      try { await h.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (er) { }
+      try { await h.callWS({ type: 'frontend/set_user_data', key: 'majp_store', value: { v: 1, repos: {}, notes: {} } }); } catch (er) { }
+      try { ['majh_store', 'majh_fx1', 'majp_store'].forEach(k => localStorage.removeItem(k)); } catch (er) { }
+      window.__majPreFlag = {}; window.__majRep = undefined; window.__majTok = undefined;
+      const M = window.__majMkt; if (M) { M._rp = null; M.rl = 0; M.noWs = false; M.wsKo = 0; M.wsOk = 0; M.pfx = null; M.vr = {}; }
+      this._busy = false;
+      await this._all();
+      this._flash(true, 'Mémoires purgées (' + (a + b) + ' Ko effacés) et cartes actualisées.');
+    } catch (er) { this._busy = false; this._flash(false, 'Échec de la purge : ' + String((er && er.message) || er)); }
+  }
+  _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act');
+    if (a === 'go') this._go(t.getAttribute('data-t'));
+    else if (a === 'all') this._all();
+    else if (a === 'purge') this._purge();
+    else if (a === 'restart') this._restart();
+    else if (a === 'rl') { this._gt = 0; this._rl(); }
+  }
+}
+if (!customElements.get('maj-header-card')) customElements.define('maj-header-card', MajHeaderCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_refresh", "selector": {"boolean": {}}, "default": true}, {"name": "show_purge", "selector": {"boolean": {}}, "default": true}, {"name": "show_restart", "selector": {"boolean": {}}, "default": true}, {"name": "confirm_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_quota": "Afficher le quota GitHub", "show_refresh": "Bouton Actualiser", "show_purge": "Bouton Purger", "show_restart": "Bouton Redémarrer", "confirm_restart": "Demander confirmation avant de redémarrer"}, hlp = {"title": "Laisser vide pour « Mises à jour »", "confirm_restart": "La configuration est toujours vérifiée avant le redémarrage"};
+  if (!customElements.get('maj-header-card-editor')) customElements.define('maj-header-card-editor', window.__majEditor(sch, lab, hlp));
+  MajHeaderCard.getConfigElement = () => document.createElement('maj-header-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-header-card', name: 'En-tête MAJ', description: 'Résumé, accès rapide aux cartes, actualisation et purge' });
+
+}
+
+/* ===== updates ===== */
+{
+class MajUpdatesCard extends HTMLElement {
+  setConfig(c) { this._c = c || {}; if (!window.__majF && this._c.default_filter) window.__majF = this._c.default_filter; if (!window.__majS && this._c.default_sort) window.__majS = this._c.default_sort; this._sig = null; if (this._hass && this._root) this._render(); }
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    const sig = Object.keys(h.states).filter(id => id.indexOf('update.') === 0).map(id => { const s = h.states[id], a = s.attributes || {}; return id + '|' + s.state + '|' + a.installed_version + '|' + a.latest_version + '|' + a.in_progress + '|' + a.update_percentage + '|' + a.skipped_version; }).join(';') + '#' + (h.entities ? Object.keys(h.entities).length : 0) + '#' + ((h.states['sensor.scheduled_installs_update_manager'] || {}).last_updated || '') + '#' + (window.__majF || '') + (window.__majS || '');
+    if (sig === this._sig && this._root) return;
+    this._sig = sig;
+    this._render();
+  }
+  connectedCallback() { if (this._hass && !this._root) this._render(); }
+  _render() {
+    if (!this._root) { this._root = this.attachShadow({ mode: 'open' }); }
+    let html = '';
+    try { html = build(this._c || {}, this._hass); } catch (e) { html = '<div style="color:var(--error-color);padding:8px">Erreur : ' + String(e && e.message || e) + '</div>'; }
+    this._root.innerHTML = html;
+  }
+}
+const build = (variables, hass) => {
+  const v = variables || {};
+  const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const GRY = 'hsl(220, 10%, 55%)', AMB = 'hsl(38, 95%, 50%)', ORA = 'hsl(24, 92%, 52%)', RED = 'hsl(6, 85%, 56%)', BLU = 'hsl(205, 85%, 55%)', GRN = 'hsl(135, 55%, 42%)', PUR = 'hsl(280, 60%, 58%)', TEAL = 'hsl(188, 70%, 42%)';
+  const mixC = c => `color-mix(in srgb, ${c} 85%, var(--primary-text-color))`;
+  const ic = (i, s) => `<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:${s}px;height:${s}px;line-height:0"><ha-icon icon="${i}" style="display:flex;width:${s}px;height:${s}px;--mdc-icon-size:${s}px"></ha-icon></span>`;
+  const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+  const S = id => hass.states[id];
+  const sv = id => { const s = S(id); return s ? s.state : undefined; };
+  const sa = (id, k) => { const s = S(id); return s && s.attributes ? s.attributes[k] : undefined; };
+  const ok = x => x !== undefined && x !== null && x !== 'unknown' && x !== 'unavailable' && x !== '';
+  const nf = (x, d) => (Math.round(Number(x) * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d).replace('.', ',');
+  const circ = (c, icn, s) => `<span style="width:${s}px;height:${s}px;border-radius:${s / 2}px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ${c} 16%, transparent);color:${mixC(c)}">${ic(icn, Math.round(s * 0.58))}</span>`;
+  const chip = (t, c) => `<span style="display:inline-block;padding:1px 8px;border-radius:9px;font-size:11px;font-weight:800;white-space:nowrap;background:color-mix(in srgb, ${c} 16%, transparent);color:${mixC(c)}">${esc(t)}</span>`;
+  const title = (t, sub) => `<div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">${esc(t)}</div>${sub ? `<div style="font-size:12px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${sub}</div>` : ''}`;
+  const NOTES = (window.__majNotes = window.__majNotes || {});
+  const OPEN = (window.__majOpen = window.__majOpen || {});
+  const SEL = (window.__majSel = window.__majSel || {});
+  const deep = (root, sel, out) => {
+    try {
+      root.querySelectorAll(sel).forEach(x => out.push(x));
+      root.querySelectorAll('*').forEach(x => { if (x.shadowRoot) deep(x.shadowRoot, sel, out); });
+    } catch (e) {}
+    return out;
+  };
+  window.__majC = window.__majC || {};
+  const majTxt = () => 'v7 · évts ' + Object.keys(window.__majC).map(k => k.replace('pointer', 'p').replace('touch', 't').replace('mouse', 'm') + ':' + window.__majC[k]).join(' ') + ' · actions ' + (window.__majA || 0) + ' · ' + (window.__majDbg || '-');
+  const majShow = () => { deep(document, '[data-majdbg]', []).forEach(x => { x.textContent = majTxt(); }); };
+  const majAttr = el => el && el.getAttribute && el.getAttribute('data-maj') ? el : null;
+  const majFind = ev => {
+    const p = ev.composedPath ? ev.composedPath() : [ev.target];
+    for (let i = 0; i < p.length; i++) { if (majAttr(p[i])) return p[i]; }
+    return null;
+  };
+  const majHit = (x, y) => {
+    const hits = deep(document, '[data-maj]', []).filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
+    return hits.filter(el => el.getAttribute('data-maj') !== 'toggle')[0] || hits[0] || null;
+  };
+  const majRefresh = () => deep(document, 'maj-updates-card', []).forEach(c => { try { c._render(); } catch (e) {} });
+  const isCore = id => /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id);
+  const majRun = hh => {
+    if (window.__majRun && window.__majRun.on) return;
+    const ids = Object.keys(SEL).filter(id => SEL[id] && hh.states[id] && hh.states[id].state === 'on' && !hh.states[id].attributes.in_progress);
+    if (!ids.length) return;
+    ids.sort((x, y) => (isCore(x) ? 1 : 0) - (isCore(y) ? 1 : 0));
+    const nm = id => String(hh.states[id].attributes.friendly_name || id).replace(/ (Mise à jour|Update)$/i, '') + (isPre(hh.states[id]) ? ' (pré-version)' : '');
+    const msg = 'Installer ' + ids.length + ' mise' + (ids.length > 1 ? 's' : '') + ' à jour' + (ids.filter(x => isPre(hh.states[x])).length ? ' (dont ' + ids.filter(x => isPre(hh.states[x])).length + ' pré-version(s))' : '') + ' ?\n\n' + ids.map(id => '• ' + nm(id)).join('\n') + (ids.some(isCore) ? '\n\n⚠ Home Assistant sera mis à jour en dernier et redémarrera.' : '');
+    if (!window.confirm(msg)) return;
+    const R = (window.__majRun = { on: true, i: 0, n: ids.length, name: nm(ids[0]), ok: 0, err: [] });
+    majRefresh();
+    (async () => {
+      for (let k = 0; k < ids.length; k++) {
+        R.i = k; R.name = nm(ids[k]); majRefresh();
+        try { await hh.callService('update', 'install', { entity_id: ids[k] }); R.ok++; delete SEL[ids[k]]; } catch (e) { R.err.push(nm(ids[k]) + ' : ' + String((e && e.message) || e)); }
+      }
+      R.on = false; majRefresh();
+    })();
+  };
+  const majAct = el => {
+    window.__majA = (window.__majA || 0) + 1;
+    const a = el.getAttribute('data-maj'), id = el.getAttribute('data-mid');
+    const hh = document.querySelector('home-assistant').hass;
+    if (a === 'toggle') {
+      const d = el.parentNode;
+      d.open = !d.open;
+      OPEN[id] = d.open;
+      const ch = el.querySelector('.maj-chev');
+      if (ch) ch.style.transform = d.open ? 'rotate(180deg)' : 'none';
+    } else if (a === 'chk') {
+      if (SEL[id]) delete SEL[id]; else SEL[id] = true;
+      majRefresh();
+    } else if (a === 'selall') {
+      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress) SEL[s.entity_id] = true; });
+      majRefresh();
+    } else if (a === 'flt') {
+      window.__majF = id; majRefresh();
+    } else if (a === 'srt') {
+      window.__majS = id; majRefresh();
+    } else if (a === 'selstable') {
+      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress) { if (isPre(s)) delete SEL[s.entity_id]; else SEL[s.entity_id] = true; } });
+      majRefresh();
+    } else if (a === 'unpre') {
+      list.forEach(s => { if (isPre(s)) delete SEL[s.entity_id]; });
+      majRefresh();
+    } else if (a === 'beta0') {
+      const s0 = hh.states[id], M = window.__majMkt;
+      if (!M || !M.setBeta) { window.alert('La carte des pré-versions n’est pas chargée.'); }
+      else if (window.confirm('Ne plus inclure les pré-versions pour ' + (el.getAttribute('data-mname') || id) + ' ?')) {
+        M.setBeta(hh, M.fullName((s0 && s0.attributes) || {}), false).then(() => { window.alert('Réglage modifié : la liste se met à jour dans quelques secondes.'); }).catch(x => { window.alert('Échec : ' + String((x && (x.message || x.code)) || x)); });
+      }
+    } else if (a === 'selnone') {
+      Object.keys(SEL).forEach(k => { delete SEL[k]; });
+      majRefresh();
+    } else if (a === 'runsel') {
+      majRun(hh);
+    } else if (a === 'install') {
+      if (window.confirm('Installer la mise à jour ' + (el.getAttribute('data-mname') || id) + ' ?')) hh.callService('update', 'install', { entity_id: id });
+    } else if (a === 'installbk') {
+      if (window.confirm('Sauvegarder puis installer la mise à jour ' + (el.getAttribute('data-mname') || id) + ' ?')) hh.callService('update', 'install', { entity_id: id, backup: true });
+    } else if (a === 'unskip') {
+      hh.callService('update', 'clear_skipped', { entity_id: id });
+    } else if (a === 'skip') {
+      hh.callService('update', 'skip', { entity_id: id });
+    } else if (a === 'info') {
+      const ev = new Event('hass-more-info', { bubbles: true, composed: true });
+      ev.detail = { entityId: id };
+      el.dispatchEvent(ev);
+    } else if (a === 'nav') {
+      window.history.pushState(null, '', el.getAttribute('data-url'));
+      window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
+    } else if (a === 'open') {
+      window.open(el.getAttribute('data-url'), '_blank', 'noopener');
+    }
+  };
+  const majH = type => ev => {
+    try {
+      window.__majC[type] = (window.__majC[type] || 0) + 1;
+      const pt = ev.changedTouches && ev.changedTouches[0] ? ev.changedTouches[0] : ev;
+      if (type === 'pointerdown' || type === 'touchstart' || type === 'mousedown') { window.__majD = [pt.clientX, pt.clientY]; return; }
+      let el = majFind(ev);
+      if (!el) {
+        const pth = ev.composedPath ? ev.composedPath() : [];
+        const inRoot = pth.some(x => x && x.classList && x.classList.contains && x.classList.contains('maj-root'));
+        if (inRoot) el = majHit(pt.clientX, pt.clientY);
+      }
+      window.__majDbg = (el ? 'ok ' : 'non ') + type + ' ' + (ev.composedPath ? ev.composedPath().slice(0, 3).map(e => e.localName || '?').join('<') : '');
+      majShow();
+      if (!el) return;
+      let moved = false;
+      if (type !== 'click') { const d = window.__majD; moved = !!d && (Math.abs(pt.clientX - d[0]) > 12 || Math.abs(pt.clientY - d[1]) > 12); }
+      if (type === 'click') { ev.preventDefault(); ev.stopPropagation(); }
+      if (!moved && Date.now() - (window.__majLast || 0) > 700) { window.__majLast = Date.now(); majAct(el); }
+    } catch (e) { window.__majDbg = 'err ' + e; majShow(); }
+  };
+  if (window.__majL) Object.keys(window.__majL).forEach(t => document.removeEventListener(t, window.__majL[t], true));
+  window.__majL = {};
+  ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click'].forEach(t => { window.__majL[t] = majH(t); document.addEventListener(t, window.__majL[t], true); });
+  const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/Changed/g, 'Modifié'], [/Removed/g, 'Supprimé'], [/Deprecated/g, 'Obsolète'], [/Updated/g, 'Mis à jour']];
+  const clean = md => {
+    if (!md) return [];
+    const out = [];
+    String(md).replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+      let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
+      if (!l || /^[-=]{3,}$/.test(l)) return;
+      const head = /^#+ /.test(l);
+      const bul = /^[-*+] +/.test(l0.trim());
+      l = l.replace(/^[-*+] +/, '');
+      TR.forEach(t => { l = l.replace(t[0], t[1]); });
+      out.push({ h: head, b: bul, t: l });
+    });
+    return out;
+  };
+  const notesHtml = e => {
+    if (!e || e.loading) return `<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>`;
+    if (e.err) return `<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible.</div>`;
+    const ls = clean(e.text);
+    return ls.length ? ls.map(l => l.h ? `<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">${esc(l.t)}</div>` : `<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">${l.b ? '<span>•</span>' : ''}<span style="min-width:0;word-break:break-word">${esc(l.t)}</span></div>`).join('') : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`;
+  };
+  const toText = r => {
+    if (typeof r === 'string') return r;
+    if (!r || typeof r !== 'object') return '';
+    const ks = ['release_notes', 'notes', 'changelog', 'body', 'text', 'content', 'markdown', 'description', 'result'];
+    for (let i = 0; i < ks.length; i++) { const t = toText(r[ks[i]]); if (t) return t; }
+    const vs = Object.keys(r).map(k => toText(r[k])).filter(t => t);
+    return vs.length ? vs.join(String.fromCharCode(10)) : '';
+  };
+  const fetchNotes = (id, ver) => {
+    const k = id + '|' + ver;
+    if (NOTES[k]) return NOTES[k];
+    const e = (NOTES[k] = { loading: true, text: null, err: null });
+    const done = () => {
+      e.loading = false;
+      const nl = clean(e.text).length;
+      if (!window.__majRT) window.__majRT = setTimeout(() => { window.__majRT = 0; majRefresh(); }, 1200);
+      deep(document, '[data-notes="' + id + '"]', []).forEach(x => {
+        x.innerHTML = notesHtml(e);
+        const d = x.parentNode;
+        const cn = d && d.querySelector ? d.querySelector('[data-ncnt]') : null;
+        if (cn) cn.textContent = nl ? '· ' + nl + ' lignes' : '';
+        if (d && d.tagName === 'DETAILS' && nl > 12 && OPEN['n:' + id] === undefined) { d.open = false; const ch = d.querySelector('.maj-chev'); if (ch) ch.style.transform = 'none'; }
+      });
+    };
+    try {
+      hass.callWS({ type: 'update/release_notes', entity_id: id })
+        .then(r => { e.text = toText(r); e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r; done(); })
+        .catch(x => { e.err = String((x && x.message) || x); done(); });
+    } catch (x) { e.err = String(x); e.loading = false; }
+    return e;
+  };
+  const brandTok = () => {
+    const T = (window.__majTok = window.__majTok || { v: null, t: 0, p: false });
+    if (!T.p && Date.now() - T.t > 600000) {
+      T.p = true;
+      try {
+        hass.callWS({ type: 'brands/access_token' }).then(r => {
+          const v = r && typeof r === 'object' ? r.token : r;
+          T.v = typeof v === 'string' ? v : null;
+          T.t = Date.now();
+          T.p = false;
+          if (T.v) deep(document, '[data-majimg]', []).forEach(x => { x.src = x.getAttribute('data-majimg') + '?token=' + T.v; });
+        }).catch(() => { T.t = Date.now(); T.p = false; });
+      } catch (e) { T.p = false; T.t = Date.now(); }
+    }
+    return T.v;
+  };
+  const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 1) return 'à l’instant'; if (m < 60) return 'il y a ' + m + ' min'; const h = Math.floor(m / 60); if (h < 24) return 'il y a ' + h + ' h'; return 'il y a ' + Math.floor(h / 24) + ' j'; };
+  const REP = (window.__majRep = window.__majRep || { t: 0, p: false, d: null });
+  const RSN = { 'Deprecated by the owner': 'Abandonné par l’auteur', 'Repository is no longer maintained': 'Dépôt plus maintenu', 'Repository is archived': 'Dépôt archivé', 'Request from author': 'Retiré à la demande de l’auteur', 'No activity in the repository for over two years': 'Aucune activité depuis plus de 2 ans' };
+  const rsn = t => RSN[t] || (/no longer exists/.test(t) ? 'Dépôt supprimé par l’auteur' : t);
+  const KN = { '157618389': ['thomasloven/hass-fontawesome', 'Deprecated by the owner'], '163363577': ['custom-cards/bar-card', 'Repository is no longer maintained'], '173955605': ['custom-cards/spotify-card', 'Repository is no longer maintained'], '194824532': ['Imbuzi/meteo-france-weather-card', 'no longer exists'], '196605143': ['RobHofmann/HomeAssistant-PhilipsAndroid2014', 'Repository is archived'], '258012818': ['vigonotion/hass-simpleicons', 'Repository is archived'], '269011342': ['Deejayfool/hass-shutter-card', 'Request from author'], '277068969': ['ricardoquecria/caule-themes-pack-1', 'No activity in the repository for over two years'], '366482637': ['AitorDB/home-assistant-sun-card', 'Repository is archived'], '449218690': ['rautesamtr/thermal_comfort_icons', 'No activity in the repository for over two years'], '458237432': ['meichthys/uptime_kuma', 'Repository is archived'], '488086721': ['Makin-Things/platinum-weather-card', 'No activity in the repository for over two years'], '573233876': ['Sian-Lee-SA/Home-Assistant-Switch-Manager', 'Deprecated by the owner'], '618101233': ['YorkshireIoT/ha-google-fit', 'Repository is archived'], '639953950': ['flixlix/energy-period-selector-plus', 'No activity in the repository for over two years'], '665501829': ['mlamberts78/weather-chart-card', 'Deprecated by the owner'], '779268034': ['chaptergy/homeassistant-theme-dark-pastel', 'Repository is archived'] };
+  const repBlock = kind => {
+    const is = REP.d || [];
+    if (kind === 'restart') {
+      const rs = is.filter(i => String(i.issue_id).indexOf('restart_required') >= 0 && !i.ignored);
+      if (!rs.length) return '';
+      const names = rs.map(i => String(i.title || '').replace(/^Restart required for /i, '')).filter((x, k, arr) => arr.indexOf(x) === k);
+      return `<div style="display:flex;align-items:flex-start;gap:10px;margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb, ${AMB} 14%, transparent);border:1px solid color-mix(in srgb, ${AMB} 40%, transparent)">${circ(AMB, 'mdi:restart-alert', 30)}<div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:800;color:var(--primary-text-color)">Redémarrage de Home Assistant requis</div><div style="font-size:11px;color:var(--secondary-text-color);margin-top:1px">Des mises à jour déjà installées ne sont pas encore actives.</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px">${names.map(x => chip(x, AMB)).join('')}</div></div></div>`;
+    }
+    const rm = is.filter(i => String(i.issue_id).indexOf('removed_') === 0 && i.domain === 'marketplace');
+    if (!rm.length) return '';
+    const info = i => {
+      const d = String(i.description || ''), ph = i.translation_placeholders || {}, rid = String(i.issue_id).replace('removed_', ''), kn = KN[rid] || [];
+      const m = d.match(/`([^`]+)`/), r = d.match(/reason given: ([^\n]+)/);
+      const pv = Object.keys(ph).map(k => [k, String(ph[k])]);
+      const pn = pv.filter(x => /^[^\s/]+[/][^\s/]+$/.test(x[1]))[0];
+      const pr = pv.filter(x => /reason|raison/i.test(x[0]))[0];
+      return { rid: rid, name: (m && m[1]) || (pn && pn[1]) || kn[0] || ('Dépôt ' + rid), reason: (r && r[1].trim()) || (pr && pr[1]) || kn[1] || '' };
+    };
+    const rows = rm.map(info).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase())).map(x => {
+      return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px"><div style="min-width:0;flex:1"><div style="font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.name)}</div><div style="font-size:11px;color:var(--secondary-text-color)">${esc(x.reason ? rsn(x.reason) : 'Retiré du catalogue')}</div></div>${btn('nav', 'rem' + x.rid, 'Ouvrir', 'spook:hacs', BLU, 'data-url="/marketplace/repository/' + esc(x.rid) + '"')}</div>`;
+    }).join('');
+    return `<details ${OPEN.rem ? 'open' : ''} style="margin-top:10px;border-top:1px solid var(--divider-color);padding-top:6px"><summary data-maj="toggle" data-mid="rem" style="touch-action:manipulation;cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">${ic('spook:shape-clock', 16)}<span style="flex:1">Composants abandonnés (plus de mises à jour)</span>${chip(String(rm.length), RED)}<span class="maj-chev" style="display:flex;transform:${OPEN.rem ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary>${rows}</details>`;
+  };
+  const fetchRep = () => {
+    if (REP.p || Date.now() - REP.t < 60000) return;
+    REP.p = true;
+    const fin = () => { REP.t = Date.now(); REP.p = false; deep(document, '[data-rep]', []).forEach(x => { x.innerHTML = repBlock(x.getAttribute('data-rep')); }); };
+    try { hass.callWS({ type: 'repairs/list_issues' }).then(r => { REP.d = (r && r.issues) || []; fin(); }).catch(() => { REP.d = REP.d || []; fin(); }); } catch (x) { REP.p = false; REP.t = Date.now(); }
+  };
+  const list = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]).filter(s => s.state === 'on' || (s.attributes && s.attributes.in_progress)).sort((a, b) => ((b.attributes.in_progress ? 1 : 0) - (a.attributes.in_progress ? 1 : 0)) || String(a.attributes.friendly_name || a.entity_id).localeCompare(String(b.attributes.friendly_name || b.entity_id)));
+  const PRE_RX = /^v?\d+(?:[.]\d+)+[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
+  const isPre = s => { const a = (s && s.attributes) || {}, v = String(a.latest_version == null ? '' : a.latest_version); return PRE_RX.test(v) || ((window.__majPreFlag || {})[s.entity_id] === v && v !== ''); };
+  const SEC_RX = /(CVE-\d{4}-\d+|GHSA-[\w-]+|security (fix|update|release|patch|advisory)|vulnerabilit|exploit|\bRCE\b|\bXSS\b|\bCSRF\b|\bSSRF\b|privilege escalation|auth(entication)? bypass|path traversal|zero-?day)/i;
+  const HOT_RX = /(hot ?fix|emergency|urgent|critical (fix|bug|issue|regression)|out-of-band|show-?stopper|data (loss|corruption)|crash(es|ed)? (on|at|during) (start|boot|load))/i;
+  const REG_RX = /(regression|revert(s|ed)?\b|roll(ed)? ?back|\bbroke\b|broken (in|by|since|with)|introduced (in|by|with)|caused by|missed in|follow-?up (to|of|for)|yank(ed)?|withdrawn|(previous|last) (release|version|update))/i;
+  const ANA = (window.__majAna = window.__majAna || {});
+  const nv0 = x => String(x == null ? '' : x).replace(/^[vV]/, '');
+  const anOf = s => {
+    const a = s.attributes || {}, k = s.entity_id + '|' + a.latest_version + '|' + a.installed_version, n0 = NOTES[s.entity_id + '|' + a.latest_version];
+    if (ANA[k] !== undefined) return ANA[k];
+    if (!n0 || n0.loading || n0.err) return null;
+    const r = { sec: false, hot: false, fix: false }, ins = nv0(a.installed_version), vr = /\b[vV]?(\d+[.]\d+(?:[.]\d+){0,2}(?:[-+][0-9A-Za-z.]+)?)\b/g;
+    String(n0.text || '').split(String.fromCharCode(10)).forEach(l => {
+      const sc0 = SEC_RX.test(l), ht = HOT_RX.test(l), rg0 = REG_RX.test(l);
+      if (!sc0 && !ht && !rg0) return;
+      if (sc0) r.sec = true;
+      if (ht) r.hot = true;
+      let m; vr.lastIndex = 0;
+      while ((m = vr.exec(l))) { if (m[1].replace(/[.]+$/, '') === ins) r.fix = true; }
+    });
+    return (ANA[k] = r);
+  };
+  const SCHE = {};
+  { const ss = hass.states['sensor.scheduled_installs_update_manager'], en = ss && ss.attributes && ss.attributes.entities; if (Array.isArray(en)) en.forEach(it => { if (it && it.entity_id) SCHE[it.entity_id] = it; }); }
+  const fmtAt = x => { const d = new Date(x); if (isNaN(d)) return ''; const t = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric' }) + ' ' + t; };
+  const VK = { maj: ['MAJEUR', RED], min: ['MINEUR', AMB], pat: ['PATCH', GRN], unk: ['BUILD', GRY] };
+  const vparse = x => { const t = String(x == null ? '' : x).trim(); if (!/^[vV]?[0-9]+([.][0-9]+)*([-+][^ ]*)?$/.test(t)) return null; return t.replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map(Number); };
+  const vkind = s => {
+    const a = s.attributes || {}, p = vparse(a.installed_version), q = vparse(a.latest_version);
+    if (!p || !q) return 'unk';
+    for (let k = 0; k < Math.max(p.length, q.length); k++) {
+      const x = p[k] || 0, y = q[k] || 0;
+      if (x !== y) return k === 0 ? 'maj' : (k === 1 ? 'min' : 'pat');
+    }
+    return 'unk';
+  };
+  const cc = { maj: 0, min: 0, pat: 0, unk: 0 };
+  list.forEach(s => { cc[vkind(s)]++; });
+  const cnt = [cc.maj ? cc.maj + ' majeur' + (cc.maj > 1 ? 's' : '') : '', cc.min ? cc.min + ' mineur' + (cc.min > 1 ? 's' : '') : '', cc.pat ? cc.pat + ' patch' + (cc.pat > 1 ? 's' : '') : ''].filter(x => x).join(' · ');
+  const n = list.length;
+  const c0 = n ? AMB : GRN;
+  const head = `<div style="display:flex;align-items:center;gap:10px">${circ(c0, n ? 'mdi:package-up' : 'mdi:check-circle-outline', 34)}<div style="min-width:0;flex:1">${title(v.title || 'Mises à jour', esc(n ? n + ' à installer' + (cnt ? ' : ' + cnt : '') : 'Tout est à jour'))}</div>${n ? `<span style="font-size:22px;font-weight:800;color:${mixC(c0)}">${n}</span>` : ''}</div>`;
+  const kv = (k, val) => ok(val) ? `<div style="display:flex;gap:8px;font-size:11.5px;padding:1px 0"><span style="color:var(--secondary-text-color);min-width:92px">${esc(k)}</span><span style="color:var(--primary-text-color);font-weight:600;min-width:0;word-break:break-word">${esc(val)}</span></div>` : '';
+  const btn = (act, id, txt, icn, c, extra) => `<span data-maj="${act}" data-mid="${id}" ${extra || ''} style="cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${mixC(c)};background:color-mix(in srgb, ${c} 14%, transparent);border:1px solid color-mix(in srgb, ${c} 30%, transparent)">${ic(icn, 14)}${esc(txt)}</span>`;
+  const risksOf = s => {
+    const g = grpOf(s), out = [], vk = vkind(s);
+    if (g === 'ha') out.push(['Redémarre Home Assistant', RED, 'La mise à jour du cœur de Home Assistant le redémarre.', 'spook:server-refresh', true]);
+    else if (g === 'mkint') out.push(['Redémarrage HA requis', AMB, 'Une intégration personnalisée n’est active qu’après un redémarrage de Home Assistant.', 'mdi:restart-alert', true]);
+    else if (g === 'app') out.push(['Coupe le service', AMB, 'L’application est arrêtée puis relancée pendant l’installation.', 'spook:container-refresh', true]);
+    else if (g === 'dash') out.push(['Recharger la page', GRY, 'Une carte ou un thème se recharge dans le navigateur (vider le cache si besoin).', 'mdi:refresh', false]);
+    else if (g === 'fw') out.push(['L’appareil redémarre', GRY, 'Le firmware est flashé : l’appareil est indisponible quelques minutes.', 'spook:chip-arrow-up', false]);
+    else if (g === 'off') out.push(['Redémarrage possible', GRY, 'Certaines intégrations officielles demandent un redémarrage.', 'mdi:restart', false]);
+    if (vk === 'maj') out.push(['Changements majeurs possibles', RED, 'Changement de version majeure : lire le changelog avant d’installer.', 'mdi:alert-decagram-outline', true]);
+    return out;
+  };
+  const row = (s, i, flat) => {
+    const id = s.entity_id, a = s.attributes || {};
+    const vk = VK[vkind(s)], kc = vk[1];
+    const kb = `<span style="flex:none;padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:${mixC(kc)};background:color-mix(in srgb, ${kc} 18%, transparent);border:1px solid color-mix(in srgb, ${kc} 45%, transparent)">${vk[0]}</span>`;
+    const nm = a.title && a.friendly_name && a.title !== a.friendly_name ? a.friendly_name : (a.friendly_name || id);
+    const prog = a.in_progress;
+    const pct = typeof a.update_percentage === 'number' ? a.update_percentage : null;
+    const ep = a.entity_picture ? String(a.entity_picture) : '';
+    const isBr = ep.indexOf('/api/brands/') === 0;
+    const gh = String(a.release_url || '').match(/github[.]com[/]([^/]+)/);
+    const avatar = isBr && gh ? 'https://github.com/' + gh[1] + '.png?size=64' : '';
+    const tk = isBr ? brandTok() : null;
+    const isrc = isBr ? (tk ? ep + '?token=' + tk : '') : ep;
+    const pic = `<span style="position:relative;flex:none;width:28px;height:28px;display:block">${circ(AMB, 'mdi:package-up', 28)}${ep ? `<img alt="" ${isrc ? 'src="' + esc(isrc) + '"' : ''} ${isBr ? 'data-majimg="' + esc(ep) + '"' : ''} data-fb="${esc(avatar)}" style="position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;object-fit:contain" onerror="if(this.dataset.fb&&!this.dataset.t){this.dataset.t=1;this.src=this.dataset.fb}else{this.style.display='none'}">` : ''}</span>`;
+    const rk = risksOf(s);
+    const rkChips = rk.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 6px">${rk.map(x => `<span title="${esc(x[2])}" style="display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:800;color:${mixC(x[1])};background:color-mix(in srgb, ${x[1]} 16%, transparent)">${ic(x[3], 12)}${esc(x[0])}</span>`).join('')}</div>` : '';
+    const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
+    const an = anOf(s), pre = isPre(s), sc = SCHE[id];
+    const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
+    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
+    const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
+    const sel = !!SEL[id];
+    const chk = prog ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
+    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span></summary>`;
+    const feat = Number(a.supported_features || 0);
+    const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
+    const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
+    const spg = ep.match(/[/]api[/]hassio[/]addons[/]([^/]+)[/]/);
+    const navp = cu.indexOf('homeassistant://') === 0 ? '/' + cu.slice(16) : (spg ? '/config/app/' + spg[1] : '');
+    const navb = navp ? btn('nav', id, navp.indexOf('marketplace') >= 0 ? 'Page du marketplace' : (navp.indexOf('/app/') >= 0 ? 'Page de l’application' : 'Page de l’appareil'), navp.indexOf('marketplace') >= 0 ? 'spook:hacs' : 'mdi:application-outline', BLU, 'data-url="' + esc(navp) + '"') : '';
+    let notes = '';
+    if (feat & 16) notes = notesHtml(fetchNotes(id, a.latest_version));
+    else if (a.release_summary) notes = `<div style="font-size:11.5px;color:var(--primary-text-color)">${esc(a.release_summary)}</div>`;
+    const infos = kv('Installée', a.installed_version) + kv('Disponible', a.latest_version) + kv('Ignorée', a.skipped_version) + kv('Titre', a.title) + kv('Résumé', a.release_summary) + kv('Auto-mise à jour', a.auto_update ? 'Oui' : 'Non') + kv('Détectée', ago(Date.now() - Date.parse(s.last_changed))) + kv('Entité', id) + (pre ? kv('Type', 'Pré-version (bêta)') : '') + (sc ? kv('Planifiée', 'Update Manager · ' + fmtAt(sc.execute_at)) : '');
+    const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${prog ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
+    const bar = prog && pct !== null ? `<div style="height:5px;border-radius:3px;margin:4px 0 8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:${pct}%;height:100%;border-radius:3px;background:${BLU}"></div></div>` : '';
+    const nk = id + '|' + a.latest_version, ne = NOTES[nk];
+    const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
+    const det = `<div style="padding:0 0 10px 38px">${bar}${rkChips}${infos}${notes ? `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>` : ''}${acts}</div>`;
+    const dtl = `<details ${OPEN[id] ? 'open' : ''}>${sum}${det}</details>`;
+    return `<div style="${i ? 'border-top:1px solid var(--divider-color);' : ''}${sel ? 'background:color-mix(in srgb, ' + GRN + ' 9%, transparent);' : ''}border-left:3px solid ${kc};padding-left:8px;margin:1px 0">${dtl}</div>`;
+  };
+  const RG = hass.entities || {}, DV = hass.devices || {};
+  const GR = [
+    ['ha', 'Home Assistant', 'mdi:home-assistant', BLU],
+    ['dash', 'Tableaux de bord : cartes et thèmes', 'mdi:view-dashboard-outline', 'hsl(262, 70%, 58%)'],
+    ['off', 'Intégrations officielles', 'mdi:home-assistant', GRN],
+    ['mkint', 'Intégrations du marketplace', 'spook:hacs', ORA],
+    ['app', 'Applications', 'spook:container-arrow-up', 'hsl(190, 70%, 42%)'],
+    ['fw', 'Firmware des appareils', 'spook:chip-arrow-up', GRY],
+    ['mkoth', 'Autres du marketplace', 'mdi:package-variant', AMB]
+  ];
+  const grpOf = s => {
+    const id = s.entity_id, a = s.attributes || {}, r = RG[id] || {};
+    const pl = String(r.platform || '');
+    const dv = r.device_id ? DV[r.device_id] : null;
+    const md = dv && dv.model ? String(dv.model).toLowerCase() : '';
+    if (pl === 'hassio') return /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id) ? 'ha' : 'app';
+    if (pl === 'marketplace' || pl === 'hacs') {
+      if (md === 'integration') return 'mkint';
+      if (md === 'plugin' || md === 'theme' || md === 'lovelace' || md === 'dashboard') return 'dash';
+      if (!md && String(a.entity_picture || '').indexOf('/api/brands/') === 0) return 'mkint';
+      return md ? 'mkoth' : 'dash';
+    }
+    if (a.device_class === 'firmware') return 'fw';
+    return 'off';
+  };
+  const FLT = window.__majF || 'all', SRT = window.__majS || 'grp';
+  const inProg = s => ((s.attributes || {}).in_progress ? 1 : 0);
+  const nmOf = s => String((s.attributes || {}).friendly_name || s.entity_id);
+  const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
+  const PRED = {
+    all: () => true,
+    maj: s => vkind(s) === 'maj',
+    sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
+    fix: s => { const an2 = anOf(s); return !!(an2 && an2.fix); },
+    rst: s => risksOf(s).some(x => x[4]),
+    pre: s => isPre(s),
+    app: s => grpOf(s) === 'app',
+    sch: s => !!SCHE[s.entity_id]
+  };
+  const FL = [['all', 'Toutes'], ['maj', 'Majeures'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
+  const fc = {};
+  FL.forEach(f => { fc[f[0]] = list.filter(PRED[f[0]]).length; });
+  const flt = PRED[FLT] ? FLT : 'all';
+  let listF = list.filter(PRED[flt]);
+  if (SRT === 'sev') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (sevOf(y) - sevOf(x)) || nmOf(x).localeCompare(nmOf(y)));
+  else if (SRT === 'rec') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (Date.parse(y.last_changed) - Date.parse(x.last_changed)));
+  else if (SRT === 'nom') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || nmOf(x).localeCompare(nmOf(y)));
+  const chipF = (act, k, t, on, cn) => `<span data-maj="${act}" data-mid="${k}" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${on ? '#fff' : 'var(--primary-text-color)'};background:${on ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'}">${esc(t)}${cn === undefined ? '' : ' ' + cn}</span>`;
+  const ctlHtml = n && v.show_filters !== false ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${FL.filter(f => f[0] === 'all' || fc[f[0]] || f[0] === flt).map(f => chipF('flt', f[0], f[1], flt === f[0], fc[f[0]])).join('')}</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Tri</span>${[['grp', 'Catégories'], ['sev', 'Gravité'], ['rec', 'Récentes'], ['nom', 'A → Z']].map(f => chipF('srt', f[0], f[1], SRT === f[0])).join('')}</div>` : '';
+  const emptyF = n && !listF.length ? `<div style="margin-top:10px;font-size:12px;color:var(--secondary-text-color)">Aucune mise à jour ne correspond à ce filtre.</div>` : '';
+  const gHtml = SRT !== 'grp' ? (listF.length ? '<div style="margin-top:8px">' + listF.map((s, i) => row(s, i, true)).join('') + '</div>' : '') : GR.map(g => {
+    const its = listF.filter(s => grpOf(s) === g[0]);
+    if (!its.length) return '';
+    const gtx = g[3] === AMB ? '#1b1b1b' : '#fff';
+    const gh = `<div style="display:flex;align-items:center;gap:8px;margin:12px 0 2px;padding:5px 8px;border-radius:10px;background:${g[3]};color:${gtx}"><span style="width:22px;height:22px;border-radius:11px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.25)">${ic(g[2], 14)}</span><div style="flex:1;min-width:0;font-size:12px;font-weight:800;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g[1])}</div><span style="padding:1px 8px;border-radius:9px;font-size:11px;font-weight:800;background:rgba(255,255,255,.25)">${its.length}</span></div>`;
+    return gh + its.map((s, i) => row(s, i)).join('');
+  }).join('');
+  const skipped = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]).filter(s => s.state !== 'on' && s.attributes && s.attributes.skipped_version);
+  const skHtml = skipped.length && v.show_skipped !== false ? `<details style="margin-top:10px;border-top:1px solid var(--divider-color);padding-top:6px"><summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">${ic('spook:package-up-off', 16)}<span style="flex:1">Mises à jour ignorées</span>${chip(String(skipped.length), GRY)}</summary>${skipped.map(s => `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px"><div style="min-width:0;flex:1"><div style="font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(s.attributes.friendly_name || s.entity_id)}</div><div style="font-size:11px;color:var(--secondary-text-color)">version ignorée : ${esc(s.attributes.skipped_version)}</div></div>${btn('unskip', s.entity_id, 'Réactiver', 'mdi:undo', GRN)}</div>`).join('')}</details>` : '';
+  const nHA = list.filter(x => { const g = grpOf(x); return g === 'ha' || g === 'mkint'; }).length, nApp = list.filter(x => grpOf(x) === 'app').length, nMaj = cc.maj;
+  const planBits = [nHA ? chip(nHA + ' redémarrage' + (nHA > 1 ? 's' : '') + ' de HA', AMB) : '', nApp ? chip(nApp + ' application' + (nApp > 1 ? 's' : '') + ' coupée' + (nApp > 1 ? 's' : ''), AMB) : '', nMaj ? chip(nMaj + ' changement' + (nMaj > 1 ? 's' : '') + ' majeur' + (nMaj > 1 ? 's' : ''), RED) : ''].filter(x => x);
+  const planHtml = planBits.length && v.show_plan !== false ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:8px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">À prévoir</span>${planBits.join('')}</div>` : '';
+  const body = gHtml + emptyF + skHtml;
+  const RN = window.__majRun || null;
+  const nSel = list.filter(x => SEL[x.entity_id] && !(x.attributes || {}).in_progress).length;
+  const nPreL = list.filter(isPre).length, nPreSel = list.filter(x => isPre(x) && SEL[x.entity_id] && !(x.attributes || {}).in_progress).length;
+  const lnk = (act, t) => `<span data-maj="${act}" style="cursor:pointer;user-select:none;font-size:11.5px;font-weight:800;padding:3px 8px;color:${mixC(BLU)}">${t}</span>`;
+  const bigBase = 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px;padding:14px 12px;border-radius:14px;font-size:15px;font-weight:800;letter-spacing:.2px;user-select:none;touch-action:manipulation;';
+  let runHtml = '';
+  if (RN && RN.on) runHtml = `<div style="${bigBase}color:#fff;background:${BLU};opacity:.92"><span style="display:inline-flex;animation:majspin 1s linear infinite">${ic('mdi:loading', 22)}</span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Installation ${RN.i + 1}/${RN.n} : ${esc(RN.name)}</span></div>`;
+  else if (n) runHtml = `<div data-maj="runsel" style="${bigBase}cursor:${nSel ? 'pointer' : 'default'};color:${nSel ? '#fff' : 'var(--secondary-text-color)'};background:${nSel ? GRN : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'};${nSel ? 'box-shadow:0 2px 8px color-mix(in srgb, ' + GRN + ' 45%, transparent)' : ''}">${ic('mdi:download-multiple', 22)}<span>${nSel ? 'Mettre à jour (' + nSel + (nPreSel ? ' · dont ' + nPreSel + ' pré-version' + (nPreSel > 1 ? 's' : '') : '') + ')' : 'Cocher des lignes à mettre à jour'}</span></div><div style="display:flex;justify-content:flex-end;gap:4px;margin-top:2px">${lnk('selall', 'Tout cocher')}${nPreL ? lnk('selstable', 'Tout sauf pré-versions') : ''}${nPreSel ? lnk('unpre', 'Décocher les pré-versions') : ''}${nSel ? lnk('selnone', 'Tout décocher') : ''}</div>`;
+  if (RN && !RN.on && (RN.err.length || RN.ok)) runHtml += `<div style="margin-top:6px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ${RN.err.length ? RED : GRN} 12%, transparent)">${RN.ok ? '<div><b>' + RN.ok + ' mise' + (RN.ok > 1 ? 's' : '') + ' à jour lancée' + (RN.ok > 1 ? 's' : '') + '</b></div>' : ''}${RN.err.map(x => '<div style="color:' + mixC(RED) + '">Échec : ' + esc(x) + '</div>').join('')}</div>`;
+  fetchRep();
+  return `<style>summary::-webkit-details-marker{display:none}@keyframes majspin{to{transform:rotate(360deg)}}</style><div class="maj-root" style="${BOX}">${head}${planHtml}${ctlHtml}${runHtml}<div data-rep="restart">${repBlock('restart')}</div><div style="margin-top:4px">${body}</div><div data-rep="removed">${repBlock('removed')}</div></div>`;
+};
+if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "maj", "label": "Majeures"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majEditor(sch, lab, hlp));
+  MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-updates-card', name: 'Mises à jour', description: 'Mises à jour Home Assistant classées par catégorie' });
+
+}
+
+/* ===== prerelease ===== */
+{
+const PU_BLU = 'hsl(205, 85%, 55%)', PU_PUR = 'hsl(280, 60%, 58%)', PU_AMB = 'hsl(38, 95%, 50%)', PU_GRN = 'hsl(135, 55%, 42%)', PU_RED = 'hsl(6, 85%, 56%)', PU_GRY = 'hsl(220, 10%, 55%)';
+const PU_PRE = /^v?\d+(?:[.]\d+)+[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
+const puNum = x => { const m = String(x == null ? '' : x).trim().match(/^v?(\d+(?:[.]\d+)*)/i); return m ? m[1].split('.').map(Number) : null; };
+const puCmp = (x, y) => { const a = puNum(x), b = puNum(y); if (!a || !b) return 0; for (let i = 0; i < Math.max(a.length, b.length); i++) { const p = a[i] || 0, q = b[i] || 0; if (p !== q) return p > q ? 1 : -1; } return 0; };
+const puKind = (x, y) => { const a = puNum(x), b = puNum(y); if (!a || !b) return 'unk'; for (let i = 0; i < Math.max(a.length, b.length); i++) { const p = a[i] || 0, q = b[i] || 0; if (p !== q) return i === 0 ? 'maj' : (i === 1 ? 'min' : 'pat'); } return 'unk'; };
+const MKT = (window.__majMkt = window.__majMkt || {});
+MKT.fullName = a => { const m = String((a || {}).release_url || '').match(/github[.]com[/]([^/]+[/][^/#?]+)/i); return m ? m[1].replace(/[.]git$/i, '') : ''; };
+MKT.ws = async (hass, tail, variants) => {
+  const first = MKT.vr ? MKT.vr[tail] : undefined;
+  const idx = variants.map((v, k) => k).sort((p, q) => (q === first ? 1 : 0) - (p === first ? 1 : 0));
+  const pf = MKT.pfx ? [MKT.pfx] : ['marketplace', 'hacs'];
+  let last = null;
+  for (let i = 0; i < pf.length; i++) {
+    for (let j = 0; j < idx.length; j++) {
+      try {
+        const r = await hass.callWS(Object.assign({ type: pf[i] + '/' + tail }, variants[idx[j]]));
+        MKT.pfx = pf[i]; MKT.vr = MKT.vr || {}; MKT.vr[tail] = idx[j];
+        return r;
+      } catch (e) { last = e; if (e && e.code === 'unknown_command') break; }
+    }
+  }
+  throw last || new Error('Marketplace indisponible');
+};
+MKT.repos = async hass => {
+  if (MKT._rp && Date.now() - MKT._rp.t < 600000) return MKT._rp.m;
+  const r = await MKT.ws(hass, 'repositories/list', [{}]);
+  const arr = Array.isArray(r) ? r : ((r && (r.repositories || r.items)) || []);
+  const m = {};
+  arr.forEach(x => { if (x && x.full_name) m[String(x.full_name).toLowerCase()] = x; });
+  if (!Object.keys(m).length) throw new Error('Liste du marketplace vide');
+  MKT._rp = { t: Date.now(), m: m };
+  return m;
+};
+MKT.gh = async (full, per) => {
+  if (MKT.rl && Date.now() - MKT.rl < 600000) throw new Error('limite GitHub atteinte');
+  const r = await (window.__majGH ? window.__majGH.fetch : fetch)('https://api.github.com/repos/' + full + '/releases?per_page=' + (per || 30), { headers: { Accept: 'application/vnd.github+json' } });
+  if (r.status === 403 || r.status === 429) { MKT.rl = Date.now(); throw new Error('limite GitHub atteinte'); }
+  if (!r.ok) throw new Error('GitHub ' + r.status);
+  const j = await r.json();
+  return { src: 'GitHub', list: j.filter(x => !x.draft).map(x => ({ tag: String(x.tag_name || ''), name: String(x.name || ''), at: Date.parse(x.published_at || x.created_at || '') || 0, pre: !!x.prerelease, body: String(x.body || '') })) };
+};
+MKT.releases = async (hass, full, row) => {
+  if (!MKT.noWs && row && row.id !== undefined && row.id !== null) {
+    try {
+      const r = await MKT.ws(hass, 'repository/releases', [{ repository_id: String(row.id) }, { repository: String(row.id) }]);
+      const arr = Array.isArray(r) ? r : ((r && r.releases) || []);
+      if (arr.length && typeof arr[0] === 'object' && arr[0] !== null && 'prerelease' in arr[0]) {
+        MKT.wsOk = (MKT.wsOk || 0) + 1; MKT.wsKo = 0;
+        return { src: 'marketplace', list: arr.map(x => ({ tag: String(x.tag || x.tag_name || x.name || ''), name: String(x.name || ''), at: Date.parse(x.published_at || x.date || x.created_at || '') || 0, pre: !!x.prerelease })) };
+      }
+      MKT.wsKo = (MKT.wsKo || 0) + 1;
+    } catch (e) { MKT.wsKo = (MKT.wsKo || 0) + 1; MKT.wsErr = String((e && (e.message || e.code)) || e); }
+    if (MKT.wsKo >= 4 && !MKT.wsOk) MKT.noWs = true;
+  }
+  return await MKT.gh(full, 30);
+};
+MKT.setBeta = async (hass, full, on) => {
+  const rows = await MKT.repos(hass);
+  const row = rows[String(full).toLowerCase()];
+  if (!row) throw new Error('Dépôt introuvable dans le marketplace : ' + full);
+  const id = String(row.id);
+  await MKT.ws(hass, 'repository/beta', [{ repository: id, show_beta: !!on }, { repository_id: id, show_beta: !!on }]);
+  MKT._rp = null;
+  return true;
+};
+const puGap = x => x.stable ? x.at - x.stable.at : 0;
+let PU_OLD = 183 * 864e5, PU_REC = 7 * 864e5;
+const puOld = x => puGap(x) > PU_OLD;
+const puMo = ms => Math.round(ms / 2629800000);
+const PU_TY = { rc: ['RC', PU_GRN], beta: ['BÊTA', PU_AMB], alpha: ['ALPHA', PU_RED], dev: ['DEV', PU_GRY] };
+const puType = t => { t = String(t); return /(^|[^a-z])(rc|candidate)/i.test(t) ? 'rc' : /beta|(^|[-.])b[0-9]/i.test(t) ? 'beta' : /alpha|(^|[-.])a[0-9]/i.test(t) ? 'alpha' : /dev|nightly|snapshot|canary|next|pre/i.test(t) ? 'dev' : 'x'; };
+const PU_KO = { maj: 0, min: 1, pat: 2, unk: 3 }, PU_TO = { rc: 0, beta: 1, alpha: 2, dev: 3, x: 4 };
+const PU_GL = { maj: 'Changements majeurs', min: 'Nouveautés (mineures)', pat: 'Correctifs (patch)', unk: 'Autres / build', rc: 'Release candidates (proches de la stable)', beta: 'Bêta', alpha: 'Alpha', dev: 'Développement', x: 'Autres' };
+const PU_FLT = {
+  all: () => true,
+  maj: x => puKind(x.inst, x.tag) === 'maj', min: x => puKind(x.inst, x.tag) === 'min', pat: x => puKind(x.inst, x.tag) === 'pat', unk: x => puKind(x.inst, x.tag) === 'unk',
+  rc: x => puType(x.tag) === 'rc', beta: x => puType(x.tag) === 'beta', alpha: x => puType(x.tag) === 'alpha', dev: x => puType(x.tag) === 'dev',
+  rec: (x, n) => n - x.at < PU_REC, multi: x => x.pres.length > 1, old: x => puOld(x)
+};
+const PU_SRT = {
+  rec: (a, b) => b.at - a.at,
+  cat: (a, b) => PU_KO[puKind(a.inst, a.tag)] - PU_KO[puKind(b.inst, b.tag)] || b.at - a.at,
+  typ: (a, b) => PU_TO[puType(a.tag)] - PU_TO[puType(b.tag)] || b.at - a.at,
+  az: (a, b) => a.name.localeCompare(b.name, 'fr'),
+  cum: (a, b) => b.pres.length - a.pres.length || b.at - a.at,
+  gap: (a, b) => puGap(b) - puGap(a)
+};
+class MajPreCard extends HTMLElement {
+  _view(all) {
+    if (this._f === undefined) { let v = null; try { v = JSON.parse(localStorage.getItem('majp_view') || 'null'); } catch (er) { } this._f = v && PU_FLT[v.f] ? v.f : (PU_FLT[this._c.default_filter] ? this._c.default_filter : 'all'); this._s = v && PU_SRT[v.s] ? v.s : (PU_SRT[this._c.default_sort] ? this._c.default_sort : 'rec'); }
+    const now = Date.now(), f = PU_FLT[this._f] || PU_FLT.all;
+    return all.filter(x => f(x, now)).sort(PU_SRT[this._s] || PU_SRT.rec);
+  }
+  setConfig(c) {
+    this._c = Object.assign({}, c || {});
+    if (!this._bg) { PU_OLD = (Number(this._c.old_months) || 6) * 30.5 * 864e5; PU_REC = (Number(this._c.recent_days) || 7) * 864e5; }
+    this._open = this._open || {};
+    if (!this._bg) (window.__majLive = window.__majLive || {})['maj-prerelease-card'] = this;
+    this._st = this._st || { v: 1, repos: {}, notes: {} };
+    this._nl = this._nl || {};
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._render();
+  }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._started) { this._started = true; this._boot(); return; }
+    if (Date.now() - (this._sgT || 0) < 15000) return;
+    this._sgT = Date.now();
+    const sg = this._sig();
+    if (sg !== this._sg) {
+      this._sg = sg;
+      if (!this._scanning) { clearTimeout(this._rt); this._rt = setTimeout(() => this._scan(false), 20000); }
+      this._render();
+    }
+  }
+  disconnectedCallback() { clearInterval(this._iv); clearTimeout(this._rt); this._started = false; }
+  _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  _sig() { return this._cands().map(c => c.id + '>' + c.inst + '>' + c.latest).join('|'); }
+  _cands() {
+    const h = this._hass, out = [];
+    if (!h) return out;
+    Object.keys(h.states).forEach(id => {
+      if (id.indexOf('update.') !== 0) return;
+      const rg = (h.entities || {})[id];
+      if (!rg || (rg.platform !== 'marketplace' && rg.platform !== 'hacs')) return;
+      const st = h.states[id], a = st.attributes || {};
+      if (st.state === 'unavailable') return;
+      const full = MKT.fullName(a), iv = String(a.installed_version == null ? '' : a.installed_version);
+      if (!full || !/^v?\d+([.]\d+)+/.test(iv)) return;
+      out.push({ id: id, full: full, inst: iv, latest: String(a.latest_version == null ? '' : a.latest_version), name: String(a.friendly_name || a.title || id).replace(/ (Mise à jour|Update)$/i, ''), feat: Number(a.supported_features || 0), prog: !!a.in_progress });
+    });
+    return out;
+  }
+  async _boot() {
+    await this._storeLoad();
+    this._sg = this._sig();
+    this._render();
+    this._scan(false);
+    clearInterval(this._iv);
+    this._iv = setInterval(() => { if ((this.isConnected || this._bg) && !this._scanning) this._scan(false); }, 900000);
+  }
+  _storeLoad() {
+    if (this._sl) return this._sl;
+    this._sl = (async () => {
+      let v = null;
+      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majp_store' }); v = r && r.value; } catch (e) { }
+      if (!v) { try { v = JSON.parse(localStorage.getItem('majp_store') || 'null'); } catch (e) { } }
+      if (v && v.repos) this._st = { v: 1, repos: v.repos || {}, notes: v.notes || {} };
+    })();
+    return this._sl;
+  }
+  _storeSave() {
+    if (this._ssT) clearTimeout(this._ssT);
+    this._ssT = setTimeout(async () => {
+      const known = {}; this._cands().forEach(c => { known[c.full] = 1; });
+      Object.keys(this._st.repos).forEach(k => { if (!known[k]) delete this._st.repos[k]; });
+      Object.keys(this._st.notes).forEach(k => { const r = this._st.repos[k]; if (!r || !r.res) delete this._st.notes[k]; });
+      const v = { v: 1, repos: this._st.repos, notes: this._st.notes };
+      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majp_store', value: v }); } catch (e) { try { localStorage.setItem('majp_store', JSON.stringify(v)); } catch (e2) { } }
+    }, 2500);
+  }
+  _eval(c, list) {
+    const ls = list.filter(x => x.tag).slice().sort((a, b) => b.at - a.at);
+    const nv = v => String(v).replace(/^[vV]/, '');
+    const same = (x, t) => nv(x) === nv(t);
+    const stable = ls.filter(x => !x.pre)[0] || null;
+    const instRel = ls.filter(x => same(x.tag, c.inst))[0] || null;
+    const latRel = ls.filter(x => same(x.tag, c.latest))[0] || null;
+    const instPre = PU_PRE.test(c.inst) || !!(instRel && instRel.pre);
+    window.__majPreFlag = window.__majPreFlag || {};
+    window.__majPreFlag[c.id] = latRel && latRel.pre ? c.latest : '';
+    const pres = ls.filter(x => x.pre && !same(x.tag, c.inst) && !same(x.tag, c.latest)).filter(x => {
+      if (stable) { const k = puCmp(x.tag, stable.tag); if (k < 0 || (k === 0 && x.at <= stable.at)) return false; }
+      const ci = puCmp(x.tag, c.inst);
+      if (ci < 0) return false;
+      if (ci === 0 && (!instPre || (instRel && x.at <= instRel.at))) return false;
+      if (c.latest) { const cl = puCmp(x.tag, c.latest); if (cl < 0 || (cl === 0 && latRel && x.at <= latRel.at)) return false; }
+      return true;
+    });
+    if (!pres.length) return null;
+    return { tag: pres[0].tag, at: pres[0].at, pres: pres.slice(0, 8).map(x => ({ tag: x.tag, at: x.at })), stable: stable ? { tag: stable.tag, at: stable.at } : null };
+  }
+  async _scan(force) {
+    if (this._scanning || !this._hass) return;
+    this._scanning = true; this._errs = []; this._srcs = {};
+    const h = this._hass, TTL = 10800000, now = Date.now();
+    const todo = this._cands().filter(c => { const r = this._st.repos[c.full]; return force || !r || now - r.t > TTL || r.inst !== c.inst || r.lat !== c.latest; });
+    this._prog = { i: 0, n: todo.length };
+    this._render();
+    let rows = null;
+    if (todo.length) { try { rows = await MKT.repos(h); } catch (e) { rows = null; this._errs.push('liste du marketplace : ' + String((e && (e.message || e.code)) || e)); } }
+    let k = 0;
+    const worker = async () => {
+      while (k < todo.length) {
+        const c = todo[k++];
+        try {
+          const row = rows ? (rows[c.full.toLowerCase()] || null) : null;
+          const r = await MKT.releases(h, c.full, row);
+          this._srcs[r.src] = (this._srcs[r.src] || 0) + 1;
+          this._st.repos[c.full] = { t: Date.now(), inst: c.inst, lat: c.latest, res: this._eval(c, r.list) };
+        } catch (e) {
+          const m = String((e && (e.message || e.code)) || e);
+          if (this._errs.indexOf(m) < 0 && this._errs.length < 3) this._errs.push(m);
+          if (/limite/.test(m)) k = todo.length;
+        }
+        this._prog.i++;
+        if (this._prog.i % 10 === 0) this._render();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    this._scanning = false; this._lastScan = Date.now(); this._sg = this._sig();
+    this._storeSave(); this._render();
+    this._prefetch();
+  }
+  _items() {
+    const out = [];
+    this._cands().forEach(c => { const r = this._st.repos[c.full]; if (r && r.res && r.inst === c.inst) out.push(Object.assign({}, c, r.res)); });
+    out.sort((x, y) => y.at - x.at);
+    return out;
+  }
+  async _prefetch() {
+    if (this._pf) return;
+    this._pf = true;
+    try {
+      const its = this._items();
+      for (let i = 0; i < its.length; i++) { if (MKT.rl && Date.now() - MKT.rl < 600000) break; await this._loadNotes(its[i]); }
+    } catch (e) { }
+    this._pf = false;
+  }
+  async _loadNotes(it) {
+    const cached = this._st.notes[it.full];
+    const need = it.pres.some(p => !cached || !cached.m || cached.m[p.tag] === undefined);
+    if (!need || this._nl[it.full]) return;
+    this._nl[it.full] = true;
+    try {
+      const g = await MKT.gh(it.full, 30);
+      const m = {};
+      g.list.forEach(x => { m[x.tag] = String(x.body || '').slice(0, 5000); });
+      this._st.notes[it.full] = { t: Date.now(), m: m };
+      this._storeSave();
+    } catch (er) { this._st.notes[it.full] = { t: Date.now(), m: {}, err: String((er && er.message) || er) }; }
+    this._nl[it.full] = false;
+    const el = this._root && this._root.querySelector('[data-notes="' + it.id + '"]');
+    if (el) el.innerHTML = this._notesHtml(it);
+  }
+  _clean(md) {
+    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/Changed/g, 'Modifié'], [/Removed/g, 'Supprimé']];
+    const out = [];
+    String(md || '').replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+      let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
+      if (!l || /^[-=]{3,}$/.test(l)) return;
+      const head = /^#+ /.test(l), bul = /^[-*+] +/.test(l0.trim());
+      l = l.replace(/^[-*+] +/, '');
+      TR.forEach(t => { l = l.replace(t[0], t[1]); });
+      out.push({ h: head, b: bul, t: l });
+    });
+    return out;
+  }
+  _notesHtml(it) {
+    const e = this._esc.bind(this), c = this._st.notes[it.full];
+    const dfmt = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+    return it.pres.map(p => {
+      const tx = c && c.m ? c.m[p.tag] : undefined;
+      let body = '';
+      if (this._nl[it.full]) body = '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>';
+      else if (tx === undefined) body = '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible' + (c && c.err ? ' (' + e(c.err) + ')' : '') + ' : ouvre les notes complètes.</div>';
+      else {
+        const ls = this._clean(tx);
+        body = ls.length ? ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + e(l.t) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + e(l.t) + '</span></div>').join('') : '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+      }
+      return '<div style="margin-top:6px"><div style="font-size:11px;font-weight:800;color:color-mix(in srgb, ' + PU_PUR + ' 85%, var(--primary-text-color))">' + e(p.tag) + ' <span style="font-weight:600;color:var(--secondary-text-color)">· ' + dfmt(p.at) + '</span></div>' + body + '</div>';
+    }).join('');
+  }
+  _flash(ok, text) {
+    this._msg = { ok: ok, text: text };
+    this._render();
+    clearTimeout(this._mt);
+    this._mt = setTimeout(() => { this._msg = null; this._render(); }, 20000);
+  }
+  _render() {
+    if (!this._root || this._bg) return;
+    const e = this._esc.bind(this);
+    const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+    const ic = (i, s) => '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0"><ha-icon icon="' + i + '" style="display:flex;width:' + s + 'px;height:' + s + 'px;--mdc-icon-size:' + s + 'px"></ha-icon></span>';
+    const circ = (c, i, s) => '<span style="width:' + s + 'px;height:' + s + 'px;border-radius:' + s / 2 + 'px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c + ' 16%, transparent);color:' + mx(c) + '">' + ic(i, Math.round(s * 0.58)) + '</span>';
+    const btn = (act, txt, i, c, extra) => '<span data-act="' + act + '" ' + (extra || '') + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)">' + ic(i, 14) + e(txt) + '</span>';
+    const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+    const KC = { maj: ['MAJEUR', PU_RED], min: ['MINEUR', PU_AMB], pat: ['PATCH', PU_GRN], unk: ['BUILD', PU_GRY] };
+    const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 1) return 'à l’instant'; if (m < 60) return 'il y a ' + m + ' min'; const hh = Math.floor(m / 60); if (hh < 24) return 'il y a ' + hh + ' h'; return 'il y a ' + Math.floor(hh / 24) + ' j'; };
+    const dfmt = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+    const kv = (k, v) => v ? '<div style="display:flex;gap:8px;font-size:11.5px;padding:1px 0"><span style="color:var(--secondary-text-color);min-width:92px">' + e(k) + '</span><span style="color:var(--primary-text-color);font-weight:600;min-width:0;word-break:break-word">' + e(v) + '</span></div>' : '';
+    const all = this._items(), n = all.length, items = this._view(all), pg = this._prog || { i: 0, n: 0 };
+    const c0 = n ? PU_PUR : PU_GRY;
+    const srcs = Object.keys(this._srcs || {}).join(' + ');
+    const sub = this._scanning ? 'Analyse du marketplace… ' + pg.i + '/' + pg.n : (n ? n + ' élément' + (n > 1 ? 's' : '') + ' avec une pré-version non proposée dans les mises à jour' : 'Aucune pré-version en plus de celles déjà proposées') + (this._lastScan ? ' · vérifié ' + ago(Date.now() - this._lastScan).replace('il y a ', 'il y a ') + (srcs ? ' (' + srcs + ')' : '') : '');
+    let body = '<div style="display:flex;align-items:center;gap:10px">' + circ(c0, 'mdi:flask-outline', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Pré-versions disponibles') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + e(sub) + '</div></div>' + (n ? '<span style="font-size:22px;font-weight:800;color:' + mx(c0) + '">' + n + '</span>' : '') + btn('rf', this._scanning ? '…' : 'Actualiser', 'mdi:refresh', PU_BLU) + '</div>';
+    if (this._scanning && pg.n) body += '<div style="height:4px;border-radius:2px;margin-top:8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:' + Math.round(pg.i / pg.n * 100) + '%;height:100%;border-radius:2px;background:' + PU_PUR + '"></div></div>';
+    if (this._msg) body += '<div style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ' + (this._msg.ok ? PU_GRN : PU_RED) + ' 14%, transparent)">' + e(this._msg.text) + '</div>';
+    if (!this._scanning && (this._errs || []).length) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Analyse partielle : ' + e(this._errs.join(' · ')) + (MKT.rl && Date.now() - MKT.rl < 600000 ? ' (reprise automatique dans 10 min)' : '') + '</div>';
+    if (n > 1 || this._f !== 'all') {
+      const f = this._f, s = this._s, now = Date.now();
+      const cnt = k => all.filter(x => PU_FLT[k](x, now)).length;
+      const chip = (act, v, txt, on, c) => '<span data-act="' + act + '" data-v="' + v + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:13px;font-size:11px;font-weight:800;white-space:nowrap;color:' + (on ? '#fff' : mx(c)) + ';background:' + (on ? c : 'color-mix(in srgb, ' + c + ' 12%, transparent)') + ';border:1px solid color-mix(in srgb, ' + c + ' 40%, transparent)">' + e(txt) + '</span>';
+      const lab = t => '<div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin:8px 0 4px">' + e(t) + '</div>';
+      const FL = [['all', 'Toutes', PU_PUR], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', '7 derniers jours', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
+      const SO = [['rec', 'Récentes'], ['cat', 'Catégories'], ['typ', 'Maturité'], ['az', 'A→Z'], ['cum', 'Cumul'], ['gap', 'Écart stable']];
+      body += lab('Filtrer' + (items.length !== n ? ' · ' + items.length + ' / ' + n + ' affichées' : '')) + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.filter(x => x[0] === 'all' || x[0] === f || cnt(x[0]) > 0).map(x => chip('pf', x[0], x[1] + ' ' + cnt(x[0]), f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], PU_BLU)).join('') + '</div>';
+    }
+    if (!items.length && n) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Aucune pré-version ne correspond à ce filtre.</div>';
+    let lastG = null;
+    items.forEach((it, i) => {
+      const kd = KC[puKind(it.inst, it.tag)], kc = kd[1], op = !!this._open[it.id];
+      const gk = this._s === 'cat' ? puKind(it.inst, it.tag) : (this._s === 'typ' ? puType(it.tag) : null);
+      if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
+      const canInst = (it.feat & 2) && !it.prog;
+      const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []);
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + 'margin-top:' + (i ? '1px' : '8px') + '">'
+        + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
+        + '<span style="flex:none;padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mx(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span>'
+        + '<span class="pu-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
+        + '<div data-body="' + e(it.id) + '" style="display:' + (op ? 'block' : 'none') + ';padding:0 0 10px 38px">'
+        + kv('Installée', it.inst) + kv('Stable disponible', it.stable ? it.stable.tag + ' (' + dfmt(it.stable.at) + ')' : 'aucune') + kv('Pré-version', it.tag + ' (' + dfmt(it.at) + ')') + kv('Entité', it.id) + kv('Projet repris ?', puOld(it) ? 'dernière stable ' + new Date(it.stable.at).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }) + ', pré-version ' + dfmt(it.at) : '')
+        + '<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog : partie pré-version</div><div data-notes="' + e(it.id) + '">' + (op ? this._notesHtml(it) : '') + '</div></div>'
+        + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + (canInst ? btn('inst', 'Installer cette pré-version seule', 'mdi:download', PU_PUR, 'data-id="' + e(it.id) + '"') : '') + btn('beta', 'Inclure les pré-versions', 'mdi:flask-plus-outline', PU_AMB, 'data-id="' + e(it.id) + '"') + btn('info', 'Détails', 'mdi:information-outline', PU_BLU, 'data-id="' + e(it.id) + '"') + btn('open', 'Notes complètes', 'mdi:open-in-new', PU_BLU, 'data-url="' + e('https://github.com/' + it.full + '/releases/tag/' + it.tag) + '"') + '</div>'
+        + '<div style="margin-top:6px;font-size:10.5px;color:var(--secondary-text-color)">« Installer seule » n’active pas l’option du marketplace. « Inclure » l’active pour ce dépôt : la mise à jour apparaît ensuite dans la liste des mises à jour en attente.' + (canInst ? '' : ' Cette entité n’accepte pas l’installation d’une version précise.') + '</div>'
+        + '</div></div>';
+    });
+    this._root.innerHTML = '<div style="' + BOX + '">' + body + '</div>';
+    if (this._open) Object.keys(this._open).forEach(id => { if (this._open[id]) { const it = items.filter(x => x.id === id)[0]; if (it) this._loadNotes(it); } });
+  }
+  async _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act'), id = t.getAttribute('data-id'), k = t.getAttribute('data-k'), h = this._hass;
+    const it = id ? this._items().filter(x => x.id === id)[0] : null;
+    if (a === 'tog') {
+      const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
+      if (!b) return;
+      const op = b.style.display === 'none';
+      b.style.display = op ? 'block' : 'none';
+      this._open[k] = op;
+      const ch = t.querySelector('.pu-chev'); if (ch) ch.style.transform = op ? 'rotate(180deg)' : 'none';
+      const cur = this._items().filter(x => x.id === k)[0];
+      if (op && cur) { const nb = b.querySelector('[data-notes]'); if (nb) nb.innerHTML = this._notesHtml(cur); this._loadNotes(cur); }
+    } else if (a === 'pf' || a === 'ps') {
+      const v = t.getAttribute('data-v');
+      if (a === 'pf') this._f = v; else this._s = v;
+      try { localStorage.setItem('majp_view', JSON.stringify({ f: this._f, s: this._s })); } catch (er) { }
+      this._render();
+    } else if (a === 'rf') { if (!this._scanning) this._scan(true); }
+    else if (a === 'open') window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    else if (a === 'info' && it) { const x = new Event('hass-more-info', { bubbles: true, composed: true }); x.detail = { entityId: it.id }; t.dispatchEvent(x); }
+    else if (a === 'inst' && it) {
+      if (!window.confirm('Installer la pré-version ' + it.tag + ' de ' + it.name + ' ?\n\nSeule cette pré-version est installée : l’option « inclure les pré-versions » du marketplace reste désactivée.')) return;
+      try { await h.callService('update', 'install', { entity_id: it.id, version: it.tag }); this._flash(true, 'Installation de ' + it.name + ' ' + it.tag + ' lancée.'); clearTimeout(this._rt); this._rt = setTimeout(() => this._scan(false), 60000); }
+      catch (er) { this._flash(false, 'Échec de l’installation : ' + String((er && er.message) || er)); }
+    } else if (a === 'beta' && it) {
+      if (!window.confirm('Inclure les pré-versions pour ' + it.name + ' dans le marketplace ?\n\nLa pré-version ' + it.tag + ' apparaîtra ensuite dans la liste des mises à jour en attente, avec les autres.')) return;
+      try { await MKT.setBeta(h, it.full, true); this._flash(true, 'Pré-versions incluses pour ' + it.name + ' : la mise à jour apparaît dans la liste des mises à jour en attente dans quelques secondes.'); clearTimeout(this._rt); this._rt = setTimeout(() => this._scan(false), 20000); }
+      catch (er) { this._flash(false, 'Échec : ' + String((er && (er.message || er.code)) || er)); }
+    }
+  }
+}
+if (!customElements.get('maj-prerelease-card')) customElements.define('maj-prerelease-card', MajPreCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
+  if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majEditor(sch, lab, hlp));
+  MajPreCard.getConfigElement = () => document.createElement('maj-prerelease-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-prerelease-card', name: 'Pré-versions du marketplace', description: 'Pré-versions disponibles mais non proposées dans les mises à jour en attente' });
+
+}
+
+/* ===== fork ===== */
+{
+const MF_BLU = 'hsl(205, 85%, 55%)', MF_PUR = 'hsl(280, 60%, 58%)', MF_AMB = 'hsl(38, 95%, 50%)', MF_GRN = 'hsl(135, 55%, 42%)', MF_RED = 'hsl(6, 85%, 56%)', MF_GRY = 'hsl(220, 10%, 55%)', MF_TEAL = 'hsl(188, 70%, 42%)';
+let MF_6M = 183 * 864e5, MF_MIN = 3;
+const MF_30J = 30 * 864e5;
+const MF_GEN = /^(index|main|card|bundle|dist|script|app|component)[.]js$/i;
+const MF_FLT = {
+  rel: it => it.alts.length > 0 || it.forks.length > 0,
+  all: () => true,
+  mkt: it => it.alts.length > 0,
+  frk: it => it.forks.length > 0,
+  old: it => Date.now() - it.at > 365 * 864e5
+};
+const MF_SRT = {
+  age: (a, b) => a.at - b.at,
+  star: (a, b) => b.stars - a.stars,
+  rel: (a, b) => b.last - a.last
+};
+const mfAge = ms => { const m = Math.floor(ms / 2629800000); return m >= 24 ? Math.floor(m / 12) + ' ans' : m + ' mois'; };
+class MajForkCard extends HTMLElement {
+  setConfig(c) {
+    this._c = Object.assign({}, c || {});
+    if (!this._bg) { MF_6M = (Number(this._c.inactive_months) || 6) * 30.5 * 864e5; MF_MIN = Number(this._c.min_commits) || 3; }
+    this._open = this._open || {};
+    if (!this._bg) (window.__majLive = window.__majLive || {})['maj-fork-card'] = this;
+    this._st = this._st || { v: 1, repos: {} };
+    this._items = this._items || [];
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._render();
+  }
+  getCardSize() { return 5; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._started) { this._started = true; this._boot(); }
+  }
+  disconnectedCallback() { clearInterval(this._iv); this._started = false; }
+  _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  async _boot() {
+    await this._storeLoad();
+    this._render();
+    await this._load();
+    clearInterval(this._iv);
+    this._iv = setInterval(() => { if ((this.isConnected || this._bg) && !this._fl) this._forks(); }, 1200000);
+  }
+  _storeLoad() {
+    return (async () => {
+      let v = null;
+      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majf_store' }); v = r && r.value; } catch (e) { }
+      if (!v) { try { v = JSON.parse(localStorage.getItem('majf_store') || 'null'); } catch (e) { } }
+      if (v && v.repos) this._st = { v: 1, repos: v.repos };
+      let w = null; try { w = JSON.parse(localStorage.getItem('majf_view') || 'null'); } catch (e) { }
+      this._f = w && MF_FLT[w.f] ? w.f : (MF_FLT[this._c.default_filter] ? this._c.default_filter : 'rel');
+      this._s = w && MF_SRT[w.s] ? w.s : (MF_SRT[this._c.default_sort] ? this._c.default_sort : 'age');
+    })();
+  }
+  _storeSave() {
+    clearTimeout(this._ssT);
+    this._ssT = setTimeout(async () => {
+      const keep = {}; this._items.forEach(i => { keep[i.full] = 1; });
+      Object.keys(this._st.repos).forEach(k => { if (!keep[k]) delete this._st.repos[k]; });
+      const v = { v: 1, repos: this._st.repos };
+      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majf_store', value: v }); } catch (e) { try { localStorage.setItem('majf_store', JSON.stringify(v)); } catch (e2) { } }
+    }, 2500);
+  }
+  async _load() {
+    this._busy = true; this._err = ''; this._render();
+    try {
+      const M = window.__majMkt || {};
+      let k = 0;
+      while (!M.repos && k++ < 20) await new Promise(r => setTimeout(r, 500));
+      if (!window.__majMkt.repos) throw new Error('carte des pré-versions non chargée');
+      const m = await window.__majMkt.repos(this._hass);
+      this._rows = Object.keys(m).map(x => m[x]);
+    } catch (e) { this._err = String((e && (e.message || e.code)) || e); this._rows = null; }
+    this._busy = false;
+    this._build(); this._render();
+    if (this._rows) { const fo = this._force; this._force = false; this._forks(fo); }
+  }
+  _build() {
+    const rows = this._rows || [], now = Date.now();
+    const ts = r => Date.parse(r.last_updated || '') || 0;
+    const dom = {}, fil = {};
+    rows.forEach(r => {
+      if (r.domain) (dom[r.domain] = dom[r.domain] || []).push(r);
+      if (r.file_name && !MF_GEN.test(r.file_name)) (fil[r.file_name] = fil[r.file_name] || []).push(r);
+    });
+    this._items = rows.filter(r => r.installed && ts(r) && now - ts(r) > MF_6M).map(r => {
+      const t = ts(r), alt = {};
+      [(r.domain && dom[r.domain]) || [], (r.file_name && fil[r.file_name]) || []].forEach(l => l.forEach(o => {
+        const to = ts(o);
+        if (o.full_name !== r.full_name && o.category === r.category && to > t + MF_30J && now - to <= MF_6M) alt[o.full_name] = { full: o.full_name, name: o.name || o.full_name, at: to, stars: o.stars || 0, inst: !!o.installed };
+      }));
+      const alts = Object.keys(alt).map(x => alt[x]).sort((a, b) => b.at - a.at);
+      const s = this._st.repos[r.full_name];
+      const fa = (s && s.forks) || [], forks = fa.filter(x => x.ahead >= MF_MIN), pend = fa.slice(0, 3).filter(x => x.ahead === undefined).length;
+      const last = Math.max(alts.length ? alts[0].at : 0, forks.length ? forks[0].at : 0);
+      return { full: r.full_name, name: r.name || r.full_name, cat: r.category, at: t, stars: r.stars || 0, alts: alts, forks: forks, pend: pend, last: last, ok: !!s };
+    });
+  }
+  async _gh(path) {
+    if (window.__majMkt.rl && Date.now() - window.__majMkt.rl < 600000) throw new Error('limite GitHub atteinte');
+    const r = await (window.__majGH ? window.__majGH.fetch : fetch)('https://api.github.com/' + path, { headers: { Accept: 'application/vnd.github+json' }, prio: this._man ? 0 : 2 });
+    if (r.status === 403 || r.status === 429) { window.__majMkt.rl = Date.now(); throw new Error('limite GitHub atteinte'); }
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    return await r.json();
+  }
+  async _forks(force) {
+    if (this._fl || !this._rows) return;
+    this._fl = true; this._ferr = '';
+    const now = Date.now();
+    if (force) this._items.forEach(i => { delete this._st.repos[i.full]; });
+    const todo = this._items.filter(i => { const s = this._st.repos[i.full]; return !s || now - s.t > 259200000; }).sort((a, b) => b.stars - a.stars).slice(0, 8);
+    this._fp = { i: 0, n: todo.length }; this._render();
+    for (let q = 0; q < todo.length; q++) {
+      const it = todo[q];
+      try {
+        const j = await this._gh('repos/' + it.full + '/forks?sort=stargazers&per_page=100');
+        const f = (j || []).filter(x => !x.archived && Date.parse(x.pushed_at) > now - MF_6M && Date.parse(x.pushed_at) > it.at + MF_30J && (x.stargazers_count > 0 || Date.parse(x.pushed_at) - Date.parse(x.created_at) > 14 * 864e5))
+          .map(x => ({ full: x.full_name, at: Date.parse(x.pushed_at), stars: x.stargazers_count || 0, def: x.default_branch || 'main' }))
+          .sort((a, b) => b.at - a.at).slice(0, 5);
+        this._st.repos[it.full] = { t: Date.now(), forks: f };
+      } catch (e) { this._ferr = String((e && e.message) || e); if (/limite/.test(this._ferr)) break; }
+      this._fp.i++;
+      if (q % 5 === 4) { this._build(); this._render(); }
+    }
+    const cand = [];
+    this._items.forEach(it => { const sv = this._st.repos[it.full]; if (sv && sv.forks) sv.forks.slice(0, 3).forEach(f => { if (f.ahead === undefined) cand.push([it.full, f]); }); });
+    cand.sort((a, b) => b[1].stars - a[1].stars || b[1].at - a[1].at);
+    const vl = cand.slice(0, 8);
+    this._fp = { i: 0, n: vl.length };
+    for (let q = 0; q < vl.length; q++) {
+      const full = vl[q][0], f = vl[q][1];
+      try {
+        const ow = f.full.split('/')[0];
+        const j = await this._gh('repos/' + full + '/compare/' + encodeURIComponent(f.def) + '...' + encodeURIComponent(ow) + ':' + encodeURIComponent(f.def));
+        f.ahead = j ? j.ahead_by : null;
+      } catch (e) { this._ferr = String((e && e.message) || e); if (/limite/.test(this._ferr)) break; }
+      this._fp.i++;
+    }
+    this._fl = false; this._fp = null; this._lastF = Date.now();
+    this._storeSave(); this._build(); this._render();
+  }
+  async _cmp(full) {
+    const s = this._st.repos[full]; if (!s || this._cl) return;
+    this._cl = true; this._man = true; this._render();
+    try {
+      for (let i = 0; i < Math.min(3, s.forks.length); i++) {
+        const f = s.forks[i]; if (f.ahead !== undefined) continue;
+        const ow = f.full.split('/')[0];
+        const j = await this._gh('repos/' + full + '/compare/' + encodeURIComponent(f.def) + '...' + encodeURIComponent(ow) + ':' + encodeURIComponent(f.def));
+        f.ahead = j ? j.ahead_by : null;
+      }
+    } catch (e) { this._ferr = String((e && e.message) || e); }
+    this._cl = false; this._man = false; this._storeSave(); this._build(); this._render();
+  }
+  _render() {
+    if (!this._root || this._bg) return;
+    const e = this._esc.bind(this);
+    const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+    const ic = (i, s) => '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0"><ha-icon icon="' + i + '" style="display:flex;width:' + s + 'px;height:' + s + 'px;--mdc-icon-size:' + s + 'px"></ha-icon></span>';
+    const circ = (c, i, s) => '<span style="width:' + s + 'px;height:' + s + 'px;border-radius:' + s / 2 + 'px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c + ' 16%, transparent);color:' + mx(c) + '">' + ic(i, Math.round(s * 0.58)) + '</span>';
+    const pill = (t, c, i) => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + (i ? ic(i, 11) : '') + e(t) + '</span>';
+    const btn = (act, txt, i, c, extra) => '<span data-act="' + act + '" ' + (extra || '') + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)">' + ic(i, 14) + e(txt) + '</span>';
+    const chip = (act, v, txt, on, c) => '<span data-act="' + act + '" data-v="' + v + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:13px;font-size:11px;font-weight:800;white-space:nowrap;color:' + (on ? '#fff' : mx(c)) + ';background:' + (on ? c : 'color-mix(in srgb, ' + c + ' 12%, transparent)') + ';border:1px solid color-mix(in srgb, ' + c + ' 40%, transparent)">' + e(txt) + '</span>';
+    const lab = t => '<div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin:8px 0 4px">' + e(t) + '</div>';
+    const dfmt = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+    const all = this._items, now = Date.now();
+    const nr = all.filter(MF_FLT.rel).length;
+    const f = this._f || 'rel', s = this._s || 'age';
+    const items = all.filter(MF_FLT[f]).sort(MF_SRT[s]);
+    const c0 = nr ? MF_TEAL : MF_GRY;
+    let sub;
+    if (this._busy) sub = 'Lecture du marketplace…';
+    else if (this._err) sub = 'Marketplace illisible';
+    else if (this._fp) sub = 'Recherche de forks GitHub… ' + this._fp.i + '/' + this._fp.n;
+    else sub = all.length + ' sans mise à jour depuis plus de 6 mois · ' + nr + ' avec une relève';
+    let body = '<div style="display:flex;align-items:center;gap:10px">' + circ(c0, 'mdi:source-fork', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Projets abandonnés') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + e(sub) + '</div></div>' + btn('rf', 'Actualiser', 'mdi:refresh', MF_BLU) + '</div>';
+    if (this._fp && this._fp.n) body += '<div style="height:4px;border-radius:2px;margin-top:8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:' + Math.round(this._fp.i / this._fp.n * 100) + '%;height:100%;border-radius:2px;background:' + MF_PUR + '"></div></div>';
+    if (this._err) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">' + e(this._err) + '</div>';
+    if (this._ferr) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Forks GitHub : ' + e(this._ferr) + (/limite/.test(this._ferr) ? ' (reprise automatique dans 10 min)' : '') + '</div>';
+    if (all.length) {
+      const FL = [['rel', 'Avec relève', MF_TEAL], ['all', 'Tous', MF_GRY], ['mkt', 'Marketplace', MF_TEAL], ['frk', 'Forks GitHub', MF_PUR], ['old', '+1 an', MF_RED]];
+      const SO = [['age', 'Plus anciens'], ['star', 'Étoiles'], ['rel', 'Relève récente']];
+      body += lab('Filtrer') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.map(x => chip('pf', x[0], x[1] + ' ' + all.filter(MF_FLT[x[0]]).length, f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], MF_BLU)).join('') + '</div>';
+    }
+    if (!this._busy && !this._err && !items.length) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">' + (all.length ? 'Rien pour ce filtre.' : 'Aucun projet installé sans mise à jour depuis 6 mois.') + '</div>';
+    const CI = { plugin: 'mdi:puzzle-outline', integration: 'mdi:cube-outline', theme: 'mdi:palette-outline' };
+    items.forEach((it, i) => {
+      const op = !!this._open[it.full], months = Math.floor((now - it.at) / 2629800000), ac = months >= 12 ? MF_RED : MF_AMB, rel = it.alts.length || it.forks.length;
+      const rc = rel ? MF_TEAL : MF_GRY;
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + '</div>';
+      let det = '';
+      if (it.alts.length) det += lab('Dans le marketplace') + it.alts.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">mis à jour ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.inst ? ' · déjà installé' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
+      if (it.forks.length) {
+        const sv = this._st.repos[it.full], fk = (sv && sv.forks) || [];
+        det += lab('Forks avec ' + MF_MIN + ' commits d’avance ou plus') + it.forks.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">poussé ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.ahead > 0 ? ' · +' + a.ahead + ' commit' + (a.ahead > 1 ? 's' : '') + ' d’avance' : '') + (a.ahead === null ? ' · comparaison impossible' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
+        if (fk.slice(0, 3).some(x => x.ahead === undefined)) det += '<div style="margin-top:6px">' + btn('cmp', this._cl ? '…' : 'Vérifier l’avance des forks', 'mdi:source-branch-check', MF_PUR, 'data-k="' + e(it.full) + '"') + '</div>';
+      }
+      if (!det) det = '<div style="font-size:11.5px;color:var(--secondary-text-color);padding:4px 0">Aucune relève trouvée' + (it.pend ? ' pour l’instant (' + it.pend + ' fork' + (it.pend > 1 ? 's' : '') + ' en cours de vérification)' : (it.ok ? '' : ' pour l’instant (forks pas encore analysés)')) + '.</div>';
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + rc + ';padding-left:8px;margin-top:' + (i ? '1px' : '8px') + '">'
+        + '<div data-act="tog" data-k="' + e(it.full) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(rc, CI[it.cat] || 'mdi:package-variant', 28)
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.full) + ' · ★ ' + it.stars + ' · ' + dfmt(it.at) + '</div>' + pills + '</div>'
+        + '<span style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
+        + '<div style="display:' + (op ? 'block' : 'none') + ';padding:0 0 10px 38px">' + det + '<div style="margin-top:8px">' + btn('open', 'Projet d’origine', 'mdi:github', MF_GRY, 'data-url="https://github.com/' + e(it.full) + '"') + '</div></div></div>';
+    });
+    this._root.innerHTML = '<div style="' + BOX + '">' + body + '</div>';
+  }
+  _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act'), v = t.getAttribute('data-v'), k = t.getAttribute('data-k');
+    if (a === 'tog') { this._open[k] = !this._open[k]; this._render(); }
+    else if (a === 'pf' || a === 'ps') {
+      if (a === 'pf') this._f = v; else this._s = v;
+      try { localStorage.setItem('majf_view', JSON.stringify({ f: this._f, s: this._s })); } catch (er) { }
+      this._render();
+    }
+    else if (a === 'open') window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    else if (a === 'cmp') this._cmp(k);
+    else if (a === 'rf') { if (!this._busy && !this._fl) { if (window.__majMkt) window.__majMkt._rp = null; this._force = true; this._load(); } }
+  }
+}
+if (!customElements.get('maj-fork-card')) customElements.define('maj-fork-card', MajForkCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "inactive_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "min_commits", "selector": {"number": {"min": 1, "max": 50, "mode": "box", "unit_of_measurement": "commits"}}, "default": 3}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rel", "label": "Avec relève"}, {"value": "all", "label": "Tous"}, {"value": "mkt", "label": "Marketplace"}, {"value": "frk", "label": "Forks GitHub"}, {"value": "old", "label": "+1 an"}]}}, "default": "rel"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "age", "label": "Plus anciens"}, {"value": "star", "label": "Étoiles"}, {"value": "rel", "label": "Relève la plus récente"}]}}, "default": "age"}], lab = {"title": "Titre", "inactive_months": "Inactif depuis plus de", "min_commits": "Commits d’avance minimum d’un fork", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement"}, hlp = {"min_commits": "Écarte les forks qui ne modifient presque rien", "inactive_months": "Un élément sans mise à jour depuis ce délai est considéré abandonné"};
+  if (!customElements.get('maj-fork-card-editor')) customElements.define('maj-fork-card-editor', window.__majEditor(sch, lab, hlp));
+  MajForkCard.getConfigElement = () => document.createElement('maj-fork-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-fork-card', name: 'Projets abandonnés et relève', description: 'Éléments du marketplace sans mise à jour depuis 6 mois, avec forks ou alternatives mis à jour' });
+
+}
+
+/* ===== histo ===== */
+{
+class MajHistoCard extends HTMLElement {
+  setConfig(c) {
+    this._c = Object.assign({ days: 7 }, c || {});
+    this._c.days = Math.max(1, Math.min(90, Number(this._c.days) || 7));
+    if (!this._bg) (window.__majLive = window.__majLive || {})['maj-histo-card'] = this;
+    this._open = this._open || {}; this._notes = this._notes || {}; this._ev = this._ev || null;
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._render();
+  }
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._loading && Date.now() - (this._last || 0) > 300000) this._fetch();
+  }
+  async _fetch() {
+    this._loading = true;
+    const h = this._hass;
+    try {
+      const ids = Object.keys(h.states).filter(id => id.indexOf('update.') === 0);
+      const now = Date.now(), st = new Date(now - this._c.days * 86400000);
+      try { const r = await h.callWS({ type: 'brands/access_token' }); const v = r && typeof r === 'object' ? r.token : r; this._tok = typeof v === 'string' ? v : null; } catch (e) { this._tok = null; }
+      let issues = [];
+      try { const r = await h.callWS({ type: 'repairs/list_issues' }); issues = (r && r.issues) || []; } catch (e) { issues = []; }
+      const res = await h.callWS({ type: 'history/history_during_period', start_time: st.toISOString(), end_time: new Date(now).toISOString(), entity_ids: ids.concat(['sensor.uptime', 'sensor.scheduled_installs_update_manager']), include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false });
+      const boots = [];
+      ((res || {})['sensor.uptime'] || []).forEach(s => { const t = Date.parse(s.s); if (!isNaN(t) && boots.indexOf(t) < 0) boots.push(t); });
+      const HOUR = 3600000, ev = [];
+      const sched = [];
+      ((res || {})['sensor.scheduled_installs_update_manager'] || []).forEach(s => { const en = s.a && s.a.entities; if (Array.isArray(en)) en.forEach(it => { const at = Date.parse(it.execute_at); if (it && it.entity_id && !isNaN(at)) sched.push({ id: it.entity_id, to: String(it.to_version == null ? '' : it.to_version).replace(/^[vV]/, ''), at: at }); }); });
+      const autoOf = (id, to, t) => { const tv = String(to == null ? '' : to).replace(/^[vV]/, ''); return sched.some(z => z.id === id && z.to === tv && z.at <= t + 120000 && t - z.at <= 7200000); };
+      Object.keys(res || {}).forEach(id => {
+        if (id.indexOf('update.') !== 0) return;
+        let prev = null, a = {}, ip = false, ipv = null;
+        const seen = [], unav = [], mine = [];
+        (res[id] || []).slice().sort((x, y) => (x.lu || 0) - (y.lu || 0)).forEach(s => {
+          const t = (s.lu || 0) * 1000;
+          if (s.a) a = Object.assign({}, a, s.a);
+          if (s.s === 'unavailable') unav.push(t);
+          const v = a.installed_version;
+          if (v === undefined || v === null || v === '' || v === 'unknown' || v === 'unavailable') return;
+          if (a.in_progress === true) { if (!ip) { ip = true; ipv = v; } }
+          else if (ip && s.s !== 'unavailable') {
+            ip = false;
+            if (v === ipv && s.s === 'on') mine.push({ fail: true, from: v, to: v, t: t, latest: a.latest_version, url: a.release_url || '' });
+          }
+          if (prev !== null && v !== prev) {
+            mine.push({ fail: false, from: prev, to: v, t: t, latest: a.latest_version, url: a.release_url || '', back: seen.indexOf(v) >= 0 || this._cmp(prev, v) > 0 });
+          }
+          if (seen.indexOf(v) < 0) seen.push(v);
+          prev = v;
+        });
+        const cur = h.states[id] || { attributes: {} };
+        const fn = String(a.friendly_name || cur.attributes.friendly_name || id).replace(/ (Mise à jour|Update)$/i, '');
+        const name = a.title || fn;
+        mine.sort((x, y) => x.t - y.t);
+        const okN = mine.filter(x => !x.fail).length;
+        let k = 0, lastT = null;
+        const rg = (h.entities || {})[id], dvc = rg && rg.device_id ? (h.devices || {})[rg.device_id] : null;
+        const epa = String((cur.attributes || {}).entity_picture || '');
+        const dock = (dvc && String(dvc.manufacturer || '').toLowerCase() === 'dockhand') || /^update[.](docker_containers|rpi5_containers)_/.test(id);
+        const app = !dock && (epa.indexOf('/api/hassio/addons/') === 0 || (!!rg && rg.platform === 'hassio' && !!dvc && /^(add-?on|app)$/i.test(String(dvc.model || ''))));
+        mine.forEach(x => {
+          const e0 = { dock: dock, app: app, auto: !x.fail && !dock && autoOf(id, x.to, x.t), id: id, name: name, from: x.from, to: x.to, t: x.t, url: x.url, fail: x.fail, back: !!x.back, n: okN, k: id + '|' + (x.fail ? 'fail' : x.to) + '|' + Math.round(x.t / 1000), after: null, unav: null, boot: null, alerts: [], latest: x.latest };
+          if (!x.fail) { k++; e0.nth = k; if (lastT !== null) e0.after = x.t - lastT; lastT = x.t; }
+          const u = unav.filter(t => t > x.t && t <= x.t + HOUR)[0];
+          if (u !== undefined) e0.unav = Math.round((u - x.t) / 60000);
+          const bt = boots.filter(t => t > x.t && t <= x.t + HOUR)[0];
+          if (bt !== undefined) e0.boot = Math.round((bt - x.t) / 60000);
+          const tok = String(name).toLowerCase().split(/[^a-z0-9]+/).filter(z => z.length >= 4);
+          issues.forEach(i => {
+            const c = Date.parse(i.created);
+            if (isNaN(c) || c <= x.t || c > x.t + HOUR) return;
+            const iid = String(i.issue_id || '');
+            if (iid.indexOf('restart_required') >= 0 || iid.indexOf('removed_') === 0) return;
+            const ti = String(i.title || i.translation_key || '').toLowerCase();
+            if (i.domain === id.split('.')[1] || tok.some(z => ti.indexOf(z) >= 0)) e0.alerts.push(String(i.title || i.translation_key || i.domain));
+          });
+          ev.push(e0);
+        });
+      });
+      ev.sort((x, y) => y.t - x.t);
+      this._ev = ev; this._err = null;
+    } catch (e) { this._err = String((e && e.message) || e); if (!this._ev) this._ev = []; }
+    this._loading = false; this._last = Date.now();
+    this._render();
+    this._storeLoad().then(() => { (this._ev || []).forEach(x => { const s = (this._nst || {})[x.k]; if (s && s.x && !this._fxs()[x.k]) this._analyse(x, s.x); }); this._render(); this._prefetch(); });
+  }
+  _cmp(f, t) {
+    const p = x => { const q = String(x == null ? '' : x).trim(); if (!/^[vV]?[0-9]+([.][0-9]+)*([-+][^ ]*)?$/.test(q)) return null; return q.replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map(Number); };
+    const a = p(f), b = p(t);
+    if (!a || !b) return 0;
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) return x > y ? 1 : -1; }
+    return 0;
+  }
+  _flags(x) {
+    const r0 = this._flags0(x);
+    return x.dock ? r0.filter(f => f[0].charAt(0) !== '×').map(f => [f[0], 'hsl(220, 10%, 55%)', false, f[3]]) : r0;
+  }
+  _flags0(x) {
+    const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)', BLU = 'hsl(205, 85%, 55%)';
+    const out = [];
+    const dm = m => m < 60 ? m + ' min' : (m < 1440 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' j');
+    if (x.fail) out.push(x.boot !== null ? ['Installation interrompue', GRY, false, 'Une installation a démarré sans changer la version, mais Home Assistant a redémarré dans l’heure : probablement le redémarrage demandé après la mise à jour.'] : ['Échec probable', RED, true, 'Une installation a démarré mais la version installée n’a pas changé.']);
+    if (!x.fail && x.n >= 2) out.push(['×' + x.n + ' (' + x.nth + '/' + x.n + ')', GRY, false, 'Cette entité a changé de version ' + x.n + ' fois sur la période (celle-ci est la ' + x.nth + 'e). C’est courant pour un projet communautaire actif ; ce n’est pas un signe de problème en soi.']);
+    if (x.back) out.push(['Retour en arrière', RED, true, 'La version installée est plus ancienne que la précédente, ou identique à une version déjà installée plus tôt sur la période.']);
+    if (x.after !== null) { const m = Math.round(x.after / 60000); out.push([dm(m) + ' après la précédente', GRY, false, 'Délai depuis l’installation précédente de la même entité.']); }
+    if (x.unav !== null) out.push(x.boot !== null ? ['Indisponible (redémarrage)', GRY, false, 'L’entité était indisponible pendant le redémarrage de Home Assistant qui a suivi l’installation : normal.'] : ['Indisponible après ' + dm(x.unav), RED, true, 'L’entité est passée en indisponible dans l’heure suivant l’installation, sans redémarrage de Home Assistant.']);
+    if (x.boot !== null) out.push(['HA redémarré (+' + dm(x.boot) + ')', BLU, false, 'Home Assistant a redémarré dans l’heure suivant l’installation.']);
+    x.alerts.forEach(t => out.push(['Alerte : ' + t, RED, true, 'Une alerte a été créée dans l’heure suivant l’installation.']));
+    if (!x.fail && x.latest && x.latest !== x.to) out.push(['Plus récent : ' + x.latest, GRY, false, 'Une version plus récente que celle installée était déjà disponible à ce moment.']);
+    const fx = this._fxOf(x), nv = v => String(v).replace(/^[vV]/, '');
+    if (fx) {
+      const sec = fx.c.indexOf('sec') >= 0;
+      if (fx.hit.length) out.push([sec ? 'Faille de ' + fx.hit[0] + ' corrigée' : 'Corrige ' + fx.hit[0] + ' (installée)', sec ? RED : AMB, true, 'Le changelog de cette version annonce un correctif ' + (sec ? 'de sécurité' : 'urgent') + ' qui concerne la version ' + fx.hit[0] + ', que vous aviez installée : la mise à jour précédente posait probablement problème.']);
+      else if (fx.refs.length || fx.c.some(k => k !== 'reg')) out.push([fx.refs.length ? (sec ? 'Faille évitée' : 'Bug évité') : 'Correctif (cible inconnue)', fx.refs.length ? BLU : GRY, false, fx.refs.length ? 'Cette version corrige un problème touchant ' + fx.refs.slice(0, 3).join(', ') + ' : une version que tu n’as jamais installée, donc le problème ne s’est jamais posé ici.' : 'Correctif urgent ou de sécurité signalé dans le changelog, sans version visée précisée.']);
+    }
+    if (!x.fail && !x.dock) {
+      const fixer = (this._ev || []).filter(y => y.id === x.id && !y.fail && y.t > x.t).filter(y => { const g = this._fxOf(y); return g && g.hit.indexOf(nv(x.to)) >= 0; })[0];
+      if (fixer) out.push(['Corrigée par ' + fixer.to, AMB, true, 'Une version installée ensuite (' + fixer.to + ') déclare corriger celle-ci.']);
+    }
+    return out;
+  }
+  async _purge() {
+    if (!window.confirm('Purger la mémoire des changelogs ? Ils seront relus depuis GitHub.')) return;
+    if (this._ssT) clearTimeout(this._ssT);
+    this._nst = {}; this._fxm = {}; this._notes = {}; this._rl = 0;
+    try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (e) { }
+    try { localStorage.removeItem('majh_store'); localStorage.removeItem('majh_fx1'); } catch (e) { }
+    this._render();
+    this._prefetch();
+  }
+  _fxs() { return this._fxm || (this._fxm = {}); }
+  _storeLoad() {
+    if (this._sl) return this._sl;
+    this._sl = (async () => {
+      let v = null;
+      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majh_store' }); v = r && r.value; } catch (e) { }
+      if (!v) { try { v = JSON.parse(localStorage.getItem('majh_store') || 'null'); } catch (e) { } }
+      this._fxm = (v && v.fx) || {};
+      this._nst = (v && v.notes) || {};
+    })();
+    return this._sl;
+  }
+  _storeSave() {
+    if (this._ssT) clearTimeout(this._ssT);
+    this._ssT = setTimeout(async () => {
+      const lim = Date.now() - ((this._c && this._c.days) || 7) * 86400000, fx = this._fxs(), ns = this._nst || {};
+      Object.keys(ns).forEach(k => { if (!ns[k] || (ns[k].t || 0) < lim) delete ns[k]; });
+      Object.keys(fx).forEach(k => { if (!fx[k] || (fx[k].t || 0) < lim) delete fx[k]; });
+      const v = { v: 1, notes: ns, fx: fx };
+      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: v }); } catch (e) { try { localStorage.setItem('majh_store', JSON.stringify(v)); } catch (e2) { } }
+    }, 2500);
+  }
+  _rxs() {
+    if (!this._RX) this._analyse({ to: '', k: '', t: 0 }, '');
+    return this._RX;
+  }
+  _hl(t) {
+    const e = this._esc.bind(this), R = this._rxs(), rg = [];
+    [['sec', R.sec], ['hot', R.hot], ['reg', R.reg]].forEach(p => { const re = new RegExp(p[1].source, 'gi'); let m; while ((m = re.exec(t)) && m[0]) rg.push([m.index, m.index + m[0].length, p[0]]); });
+    if (!rg.length) return e(t);
+    rg.sort((a, b) => a[0] - b[0]);
+    const COL = { sec: 'hsl(6, 85%, 56%)', hot: 'hsl(24, 92%, 52%)', reg: 'hsl(38, 95%, 50%)' };
+    let o = '', pos = 0;
+    rg.forEach(r => {
+      if (r[0] < pos) return;
+      const w = t.slice(r[0], r[1]);
+      this._hw[w.toLowerCase()] = r[2];
+      o += e(t.slice(pos, r[0])) + '<mark style="background:color-mix(in srgb, ' + COL[r[2]] + ' 32%, transparent);color:var(--primary-text-color);border-radius:4px;padding:0 3px;font-weight:700">' + e(w) + '</mark>';
+      pos = r[1];
+    });
+    return o + e(t.slice(pos));
+  }
+  _hwHtml() {
+    const LB = { sec: 'Sécurité', hot: 'Urgence', reg: 'Régression' }, COL = { sec: 'hsl(6, 85%, 56%)', hot: 'hsl(24, 92%, 52%)', reg: 'hsl(38, 95%, 50%)' };
+    const ks = Object.keys(this._hw);
+    if (!ks.length) return '';
+    return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-bottom:4px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Mots repérés</span>' + ks.map(k => '<span title="' + LB[this._hw[k]] + '" style="padding:0 6px;border-radius:8px;font-size:10px;font-weight:800;line-height:16px;color:var(--primary-text-color);background:color-mix(in srgb, ' + COL[this._hw[k]] + ' 32%, transparent)">' + this._esc(k) + '</span>').join('') + '</div>';
+  }
+  _analyse(ev, text) {
+    const SEC = /(CVE-\d{4}-\d+|GHSA-[\w-]+|security (fix|update|release|patch|advisory)|vulnerabilit|exploit|\bRCE\b|\bXSS\b|\bCSRF\b|\bSSRF\b|privilege escalation|auth(entication)? bypass|path traversal|zero-?day)/i;
+    const HOT = /(hot ?fix|emergency|urgent|critical (fix|bug|issue|regression)|out-of-band|show-?stopper|data (loss|corruption)|crash(es|ed)? (on|at|during) (start|boot|load))/i;
+    const REG = /(regression|revert(s|ed)?\b|roll(ed)? ?back|\bbroke\b|broken (in|by|since|with)|introduced (in|by|with)|caused by|missed in|follow-?up (to|of|for)|yank(ed)?|withdrawn|(previous|last) (release|version|update))/i;
+    this._RX = { sec: SEC, hot: HOT, reg: REG };
+    const vr = /\b[vV]?(\d+[.]\d+(?:[.]\d+){0,2}(?:[-+][0-9A-Za-z.]+)?)\b/g;
+    const cats = {}, refs = {}, to = String(ev.to).replace(/^[vV]/, '');
+    String(text || '').split(String.fromCharCode(10)).forEach(l => {
+      const c = [];
+      if (SEC.test(l)) c.push('sec');
+      if (HOT.test(l)) c.push('hot');
+      if (REG.test(l)) c.push('reg');
+      if (!c.length) return;
+      c.forEach(k => { cats[k] = 1; });
+      let m; vr.lastIndex = 0;
+      while ((m = vr.exec(l))) { const r = m[1].replace(/[.]+$/, ''); if (r !== to) refs[r] = 1; }
+    });
+    if (!ev.k) return;
+    const fx = this._fxs();
+    fx[ev.k] = { c: Object.keys(cats), r: Object.keys(refs).slice(0, 12), t: ev.t };
+    this._storeSave();
+  }
+  _fxOf(x) {
+    if (x.fail || x.dock) return null;
+    const f = this._fxs()[x.k];
+    if (!f) return null;
+    const nv = v => String(v).replace(/^[vV]/, ''), inst = {};
+    (this._ev || []).forEach(y => { if (y.id === x.id && !y.fail && y.t < x.t) { inst[nv(y.from)] = 1; inst[nv(y.to)] = 1; } });
+    inst[nv(x.from)] = 1;
+    const refs = (f.r || []).filter(r => r !== nv(x.to));
+    return { c: f.c || [], refs: refs, hit: refs.filter(r => inst[r]) };
+  }
+  _prefetch() {
+    if (this._pf) return;
+    this._pf = true;
+    (async () => {
+      try {
+        const todo = (this._ev || []).filter(x => !x.fail && !x.dock && !this._notes[x.k] && !(this._nst || {})[x.k]);
+        for (let i = 0; i < todo.length; i++) {
+          if (this._rl && Date.now() - this._rl < 600000) break;
+          await this._loadNotes(todo[i]);
+          if (this._pfT) clearTimeout(this._pfT);
+          this._pfT = setTimeout(() => this._render(), 700);
+        }
+      } catch (e) { }
+      this._pf = false;
+    })();
+  }
+  _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  _clean(md) {
+    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs']];
+    const out = [];
+    String(md || '').replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+      let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
+      if (!l || /^[-=]{3,}$/.test(l)) return;
+      const head = /^#+ /.test(l), bul = /^[-*+] +/.test(l0.trim());
+      l = l.replace(/^[-*+] +/, '');
+      TR.forEach(t => { l = l.replace(t[0], t[1]); });
+      out.push({ h: head, b: bul, t: l });
+    });
+    return out;
+  }
+  _notesHtml(n) {
+    const e = this._esc.bind(this);
+    if (!n || n.loading) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>';
+    if (n.none) return '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible pour cette version.</div>';
+    const ls = this._clean(n.text);
+    if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+    this._hw = {};
+    const bodyH = ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + this._hl(l.t) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + this._hl(l.t) + '</span></div>').join('');
+    return this._hwHtml() + bodyH;
+  }
+  async _loadNotes(ev) {
+    if (this._notes[ev.k]) return;
+    const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url });
+    const h = this._hass;
+    const st = (this._nst || {})[ev.k];
+    if (st) {
+      n.text = st.x || ''; n.loading = false; n.none = !n.text;
+      if (n.text && !this._fxs()[ev.k]) this._analyse(ev, n.text);
+      const el0 = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]');
+      if (el0) el0.innerHTML = this._notesHtml(n);
+      return;
+    }
+    let ex = false;
+    let repo = '', tag = '';
+    const m = String(ev.url).match(/github[.]com[/]([^/]+[/][^/]+)[/]releases[/]tag[/]([^?#]+)/);
+    const core = ev.id.match(/^update[.]home_assistant_(core|supervisor|operating_system)_update$/);
+    if (m) { repo = m[1]; tag = decodeURIComponent(m[2]); }
+    else if (core) { repo = { core: 'home-assistant/core', supervisor: 'home-assistant/supervisor', operating_system: 'home-assistant/operating-system' }[core[1]]; tag = ev.to; }
+    try {
+      if (repo) {
+        const r = await (window.__majGH ? window.__majGH.fetch : fetch)('https://api.github.com/repos/' + repo + '/releases/tags/' + encodeURIComponent(tag), { headers: { Accept: 'application/vnd.github+json' } });
+        if (r.ok) { const j = await r.json(); n.text = j.body || j.name || ''; } else if (r.status === 403 || r.status === 429) this._rl = Date.now();
+      }
+      const cur = h.states[ev.id];
+      if (!n.text && cur && cur.attributes.latest_version === ev.to && (Number(cur.attributes.supported_features || 0) & 16)) {
+        const r = await h.callWS({ type: 'update/release_notes', entity_id: ev.id });
+        n.text = typeof r === 'string' ? r : (r && (r.release_notes || r.notes) ? String(r.release_notes || r.notes) : '');
+      }
+    } catch (e) { ex = true; if (/limite/.test(String((e && e.message) || ''))) this._rl = Date.now(); }
+    n.loading = false; n.none = !n.text;
+    if (n.text) this._analyse(ev, n.text);
+    if (!ex && !(this._rl && Date.now() - this._rl < 5000)) { this._nst = this._nst || {}; this._nst[ev.k] = { t: ev.t, x: String(n.text || '').slice(0, 10000) }; this._storeSave(); }
+    const el = this._root.querySelector('[data-notes="' + ev.k + '"]');
+    if (el) el.innerHTML = this._notesHtml(n);
+  }
+  _click(ev) {
+    const t = ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act'), k = t.getAttribute('data-k');
+    if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
+    if (a === 'purge') { this._purge(); return; }
+    if (a === 'tog') {
+      const body = this._root.querySelector('[data-body="' + k + '"]'), chev = t.querySelector('.mh-chev');
+      const open = body.style.display === 'none';
+      body.style.display = open ? 'block' : 'none';
+      if (chev) chev.style.transform = open ? 'rotate(180deg)' : 'none';
+      this._open[k] = open;
+      if (open && body.querySelector('[data-notes]')) { const e = (this._ev || []).filter(x => x.k === k)[0]; if (e) { const n = this._notes[k]; if (n) body.querySelector('[data-notes]').innerHTML = this._notesHtml(n); else { body.querySelector('[data-notes]').innerHTML = this._notesHtml({ loading: true }); this._loadNotes(e); } } }
+    } else if (a === 'url') {
+      window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    }
+  }
+  _kind(f, t) {
+    const p = x => { const s = String(x == null ? '' : x).trim(); if (!/^[vV]?[0-9]+([.][0-9]+)*([-+][^ ]*)?$/.test(s)) return null; return s.replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map(Number); };
+    const a = p(f), b = p(t);
+    if (!a || !b) return 'unk';
+    for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) return i === 0 ? 'maj' : (i === 1 ? 'min' : 'pat'); }
+    return 'unk';
+  }
+  _render() {
+    if (!this._root || this._bg) return;
+    const e = this._esc.bind(this);
+    const GRY = 'hsl(220, 10%, 55%)', AMB = 'hsl(38, 95%, 50%)', RED = 'hsl(6, 85%, 56%)', GRN = 'hsl(135, 55%, 42%)', BLU = 'hsl(205, 85%, 55%)';
+    const mixC = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+    const ic = (i, s) => '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0"><ha-icon icon="' + i + '" style="display:flex;width:' + s + 'px;height:' + s + 'px;--mdc-icon-size:' + s + 'px"></ha-icon></span>';
+    const circ = (c, i, s) => '<span style="width:' + s + 'px;height:' + s + 'px;border-radius:' + s / 2 + 'px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c + ' 16%, transparent);color:' + mixC(c) + '">' + ic(i, Math.round(s * 0.58)) + '</span>';
+    const KC = { maj: ['MAJEUR', RED], min: ['MINEUR', AMB], pat: ['PATCH', GRN], unk: ['BUILD', GRY] };
+    const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+    const evs = this._ev;
+    const n = evs ? evs.length : 0;
+    const F = this._f || this._c.default_filter || 'all';
+    const isSus = x => this._flags(x).some(f => f[2]);
+    const isFxi = x => this._flags(x).some(f => /^(Corrige |Faille de |Corrigée par )/.test(f[0]));
+    const isFxu = x => this._flags(x).some(f => f[0] === 'Faille évitée' || f[0] === 'Bug évité');
+    const pred = { all: () => true, maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => !x.dock && !x.fail && !x.auto }[F] || (() => true);
+    const vis = (evs || []).filter(pred);
+    const ents = {}; (evs || []).forEach(x => { if (!x.dock && !x.fail && x.n >= 2) ents[x.id] = 1; });
+    const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = (evs || []).filter(x => !x.dock && x.fail).length, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
+    const cnt = { all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => !x.dock && !x.fail && !x.auto).length };
+    const sum = [nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
+    const chipsF = n ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes'], ['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']].concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk ? [['dk', 'Dockhand']] : []).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
+    const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (n ? n + ' installée' + (n > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || cnt.dk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', cnt.dk ? cnt.dk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (n ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + n + '</span>' : '') + '</div>' + chipsF;
+    let body = '';
+    if (this._err) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Erreur de lecture de l’historique : ' + e(this._err) + '</div>';
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const tot = vis.length;
+    const fade = i => Math.max(0.22, 1 - (i / Math.max(tot, 1)) * 0.78);
+    const seg = (i, dashed, part) => '<div style="position:absolute;left:9px;' + (part === 'top' ? 'top:0;height:50%;' : (part === 'bottom' ? 'top:50%;bottom:0;' : 'top:0;bottom:0;')) + 'width:0;border-left:2px ' + (dashed ? 'dashed' : 'solid') + ' color-mix(in srgb, ' + BLU + ' ' + Math.round(fade(i) * 75) + '%, transparent)"></div>';
+    const dot = (col, top, big) => '<span style="position:absolute;left:' + (big ? 3 : 5) + 'px;top:' + top + ';width:' + (big ? 14 : 10) + 'px;height:' + (big ? 14 : 10) + 'px;border-radius:50%;box-sizing:border-box;background:' + col + ';border:2px solid var(--card-background-color)"></span>';
+    const ring = (top) => '<span style="position:absolute;left:4px;top:' + top + ';width:12px;height:12px;border-radius:50%;box-sizing:border-box;background:var(--card-background-color);border:2px solid ' + BLU + '"></span>';
+    const small = t => 'font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)';
+    const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 1) return 'à l’instant'; if (m < 60) return 'il y a ' + m + ' min'; const hh = Math.floor(m / 60); if (hh < 24) return 'il y a ' + hh + ' h'; return 'il y a ' + Math.floor(hh / 24) + ' j'; };
+    const dayN = t => { const q = new Date(t); q.setHours(0, 0, 0, 0); return Math.round((today - q) / 86400000); };
+    let lastDay = '', prevN = null;
+    if (n || evs !== null) {
+      body += '<div style="position:relative;padding:12px 0 2px 26px;min-height:18px">' + seg(0, false, 'bottom') + dot(BLU, '13px', true) + '<span style="' + small() + '">Maintenant</span></div>';
+    }
+    vis.forEach((x, idx) => {
+      const fl = this._flags(x);
+      const d = new Date(x.t), dn = dayN(x.t);
+      const lbl = dn === 0 ? 'Aujourd’hui' : (dn === 1 ? 'Hier' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
+      const gapFrom = prevN === null ? 0 : prevN + 1;
+      if (dn > gapFrom) {
+        const g = dn - gapFrom;
+        body += '<div style="position:relative;padding:6px 0 6px 26px;font-size:11px;font-style:italic;color:var(--secondary-text-color)">' + seg(idx, true) + g + ' jour' + (g > 1 ? 's' : '') + ' sans mise à jour</div>';
+      }
+      prevN = dn;
+      if (lbl !== lastDay) { lastDay = lbl; body += '<div style="position:relative;padding:10px 0 2px 26px;' + small() + '">' + seg(idx, false) + ring('13px') + e(lbl) + '</div>'; }
+      const DK = 'hsl(188, 70%, 42%)', AP = 'hsl(268, 60%, 62%)';
+      const kd = x.dock ? ['DOCKHAND', DK] : (x.fail ? ['ÉCHEC', RED] : KC[this._kind(x.from, x.to)]), kc = kd[1];
+      const cur = this._hass && this._hass.states[x.id];
+      const ep = cur && cur.attributes.entity_picture ? String(cur.attributes.entity_picture) : '';
+      const src = ep ? (ep.indexOf('/api/brands/') === 0 ? (this._tok ? ep + '?token=' + this._tok : '') : ep) : '';
+      const pic = '<span style="position:relative;flex:none;width:28px;height:28px;display:block">' + circ(x.dock ? DK : (x.app ? AP : GRN), x.dock ? 'mdi:docker' : (x.app ? 'mdi:puzzle' : 'mdi:package-down'), 28) + (src ? '<img alt="" src="' + e(src) + '" style="position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;object-fit:contain" onerror="this.style.display=\'none\'">' : '') + '</span>';
+      const MC = x.dock || x.fail ? null : (x.auto ? ['Auto · Update Manager', 'spook:backup-clock', 'hsl(262, 60%, 60%)', 'Installée automatiquement par Update Manager.'] : ['Manuelle', 'mdi:account-outline', BLU, 'Installée à la main (hors Update Manager).']);
+      const mode = MC ? '<span title="' + e(MC[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 3px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;vertical-align:middle;color:' + mixC(MC[2]) + ';background:color-mix(in srgb, ' + MC[2] + ' 16%, transparent)">' + ic(MC[1], 12) + e(MC[0]) + '</span>' : '';
+      const open = !!this._open[x.k];
+      const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      const nn = this._notes[x.k];
+      body += '<div style="position:relative;padding-left:26px;border-bottom:1px solid var(--divider-color)' + (x.dock ? ';background:color-mix(in srgb, ' + DK + ' 8%, transparent);border-radius:0 8px 8px 0' : (x.app ? ';background:color-mix(in srgb, ' + AP + ' 7%, transparent);border-radius:0 8px 8px 0' : '')) + '">' + seg(idx, false) + dot(kc, '19px', true)
+        + '<div data-act="tog" data-k="' + e(x.k) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + pic
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(x.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? 'Conteneur Docker' : (x.app ? 'App' : '')) + (x.dock || x.app ? (mode ? ' · ' : '') : '') + mode + '</div>' + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
+        + '<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div style="font-size:15px;font-weight:800;line-height:1.1;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + time + '</div><div style="font-size:10px;color:var(--secondary-text-color);white-space:nowrap">' + ago(Date.now() - x.t) + '</div><span style="padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span></div>'
+        + '<span class="mh-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (open ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
+        + '<div data-body="' + e(x.k) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px 38px">'
+        + (x.dock ? '<div style="margin-bottom:6px;font-size:11.5px;color:var(--secondary-text-color)">Conteneur géré par Dockhand : écosystème extérieur à Home Assistant, hors critères de suspicion.</div>' : '') + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
+        + (x.fail ? '' : '<div style="padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Changelog de la version ' + e(x.to) + '</div><div data-notes="' + e(x.k) + '">' + (open && nn ? this._notesHtml(nn) : '') + '</div></div>')
+        + (x.url ? '<div style="margin-top:6px"><span data-act="url" data-url="' + e(x.url) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:open-in-new', 14) + 'Notes complètes</span></div>' : '')
+        + '</div></div>';
+    });
+    if (evs !== null) {
+      const lastN = prevN === null ? 0 : prevN;
+      const rest = this._c.days - 1 - lastN;
+      if (rest > 0 && tot) body += '<div style="position:relative;padding:6px 0 6px 26px;font-size:11px;font-style:italic;color:var(--secondary-text-color)">' + seg(tot, true) + rest + ' jour' + (rest > 1 ? 's' : '') + ' sans mise à jour</div>';
+      body += '<div style="position:relative;padding:8px 0 2px 26px;min-height:18px">' + seg(tot, false, 'top') + ring('9px') + '<span style="' + small() + '">Il y a ' + this._c.days + ' jours</span></div>';
+    }
+    const nNs = Object.keys(this._nst || {}).length, kb = Math.round(JSON.stringify(this._nst || {}).length / 1024);
+    const foot = '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">Mémoire des changelogs : ' + nNs + ' note' + (nNs > 1 ? 's' : '') + ' · ' + kb + ' Ko</span><span data-act="purge" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:4px 12px;border-radius:14px;font-weight:800;color:hsl(6, 85%, 56%);background:color-mix(in srgb, hsl(6, 85%, 56%) 14%, transparent);border:1px solid color-mix(in srgb, hsl(6, 85%, 56%) 30%, transparent)">Purger</span></div>';
+    this._root.innerHTML = '<div style="' + BOX + '">' + head + body + foot + '</div>';
+    Object.keys(this._open).forEach(k => { if (this._open[k]) { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el && !this._notes[k]) { const ev = (this._ev || []).filter(x => x.k === k)[0]; if (ev) { el.innerHTML = this._notesHtml({ loading: true }); this._loadNotes(ev); } } } });
+  }
+}
+if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}], lab = {"title": "Titre", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majEditor(sch, lab, hlp));
+  MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-histo-card', name: 'Historique des mises à jour', description: 'Mises à jour installées sur les derniers jours' });
+
+}
+
+/* ===== deprec ===== */
+{
+const MD_FR = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+const MD_RED = 'hsl(6, 85%, 56%)', MD_AMB = 'hsl(38, 95%, 50%)', MD_BLU = 'hsl(205, 85%, 55%)', MD_GRN = 'hsl(135, 55%, 42%)', MD_GRY = 'hsl(220, 10%, 55%)';
+const MD_FIX = { upd: ['Mettre à jour', MD_GRN, 'mdi:package-up', 'Une mise à jour est disponible : elle peut contenir le correctif.'], aut: ['Attendre l’auteur', MD_AMB, 'mdi:account-clock-outline', 'Déjà à jour : le correctif doit venir de l’auteur.'], sig: ['Signaler à l’auteur', MD_GRY, 'mdi:message-alert-outline', 'Aucune mise à jour suivie pour ce composant : à signaler à l’auteur.'], cfg: ['À modifier chez toi', MD_BLU, 'mdi:file-cog-outline', 'Le correctif est dans ta configuration (automatisation, script, carte…).'], gui: ['Réparation guidée', 'hsl(188, 70%, 42%)', 'mdi:auto-fix', 'Home Assistant propose un assistant de réparation.'], man: ['Réparation à faire', 'hsl(280, 60%, 58%)', 'mdi:wrench-outline', 'Réparation à traiter à la main (voir le détail).'] };
+class MajDeprecCard extends HTMLElement {
+  setConfig(c) { this._c = Object.assign({}, c || {}); this._open = this._open || {}; }
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    if (!this._wired) { this._wired = true; this.addEventListener('click', ev => this._click(ev)); }
+    if (!this._loading && (!this._data || Date.now() - (this._last || 0) > 300000)) this._load();
+    const sig = Object.keys(h.states).filter(i => i.indexOf('update.') === 0 && h.states[i].state === 'on').join(',');
+    if (sig !== this._sig) { this._sig = sig; this._render(); }
+  }
+  connectedCallback() { if (this._hass) this._render(); }
+  _isDep(i) { return !!i.breaks_in_ha_version || /deprecat/i.test(String(i.issue_id) + ' ' + String(i.translation_key || '')); }
+  async _load() {
+    this._loading = true;
+    const h = this._hass, d = { log: [], rep: [], loc: {}, err: [] };
+    try { d.log = (await h.callWS({ type: 'system_log/list' })) || []; } catch (e) { d.err.push('journal : ' + String((e && e.message) || e)); }
+    try { const r = await h.callWS({ type: 'repairs/list_issues' }); d.rep = (r && r.issues) || []; } catch (e) { d.err.push('réparations : ' + String((e && e.message) || e)); }
+    const doms = d.rep.filter(i => this._isDep(i)).map(i => i.domain).filter((x, k, a) => a.indexOf(x) === k);
+    for (let k = 0; k < doms.length; k++) { try { d.loc[doms[k]] = await h.loadBackendTranslation('issues', doms[k]); } catch (e) { } }
+    this._data = d; this._last = Date.now(); this._loading = false;
+    this._render();
+  }
+  _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+  _ic(i, s) { return '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0"><ha-icon icon="' + i + '" style="display:flex;width:' + s + 'px;height:' + s + 'px;--mdc-icon-size:' + s + 'px"></ha-icon></span>'; }
+  _mix(c) { return 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))'; }
+  _norm(x) { return String(x || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  _ym(v) { const m = String(v || '').match(/(\d{4})\.(\d{1,2})/); return m ? { y: Number(m[1]), m: Number(m[2]), v: m[1] + '.' + Number(m[2]) } : null; }
+  _what(m) {
+    let r;
+    if ((r = m.match(/(sets|reads?) `DeviceInfo\['(\w+)'\]`/))) return ['Renseigne DeviceInfo[\'' + r[2] + '\'] comme un dictionnaire', 'L’auteur doit renseigner cet attribut sur l’objet DeviceInfo.'];
+    if ((r = m.match(/calls `DeviceInfo[.]get\('(\w+)'\)`/))) return ['Lit DeviceInfo.get(\'' + r[1] + '\')', 'L’auteur doit lire l’attribut directement.'];
+    if (/deprecated `via_device`/.test(m)) return ['Paramètre via_device obsolète', 'L’auteur doit utiliser via_device_id.'];
+    if ((r = m.match(/deprecated alias (\w+) was used/))) { const u = m.match(/Use ([\w.]+) instead/); return ['Alias obsolète ' + r[1], u ? 'L’auteur doit utiliser ' + u[1] + '.' : 'À signaler à l’auteur.']; }
+    if ((r = m.match(/deprecated constant (\w+)/))) return ['Constante obsolète ' + r[1], 'À signaler à l’auteur.'];
+    if ((r = m.match(/provides the deprecated (\w+)/))) { const u = m.match(/use (\w+) instead/); return ['Propriété obsolète ' + r[1], u ? 'L’auteur doit utiliser ' + u[1] + '.' : 'À signaler à l’auteur.']; }
+    if (/Reloading a config entry by target/.test(m)) return ['Rechargement d’une intégration par cible (entity_id)', 'Dans l’action homeassistant.reload_config_entry, remplace la cible par le paramètre entry_id.'];
+    return [m.replace(/\s+/g, ' ').slice(0, 150), ''];
+  }
+  _items() {
+    const h = this._hass, d = this._data || { log: [], rep: [], loc: {} }, out = {}, cur = this._ym(h.config && h.config.version) || { y: 2026, m: 12 };
+    const mo = dl => dl ? (dl.y - cur.y) * 12 + (dl.m - cur.m) : null;
+    d.log.forEach(en => {
+      if (/marketplace/.test(String(en.name))) return;
+      (en.message || []).forEach(m => {
+        m = String(m);
+        if (!/deprecat|will stop working|will be removed/i.test(m)) return;
+        const vm = m.match(/(?:Home Assistant|HA Core)\s+(\d{4}\.\d{1,2}(?:\.\d+)?)/), dl = vm ? this._ym(vm[1]) : null;
+        let who = '', kind = 'custom', r;
+        if ((r = m.match(/custom integration '([^']+)'/))) who = r[1];
+        else if ((r = m.match(/author of the '([^']+)'/))) who = r[1];
+        else if ((r = m.match(/was used from ([\w_]+)/))) who = r[1];
+        else if ((r = String(en.name).match(/^custom_components[.]([\w_]+)/))) who = r[1];
+        else if ((r = m.match(/Called from ([\w.]+)/))) { who = r[1]; kind = 'config'; }
+        else who = (en.integrations && en.integrations[0]) || String(en.name).split('.').pop();
+        const key = kind + '|' + who + '|' + (dl ? dl.v : '?');
+        const g = out[key] = out[key] || { key: key, kind: kind, who: who, dl: dl, whats: [], hints: [], url: '', count: 0, rep: null };
+        const w = this._what(m);
+        if (g.whats.indexOf(w[0]) < 0) { g.whats.push(w[0]); if (w[1] && g.hints.indexOf(w[1]) < 0) g.hints.push(w[1]); }
+        const u = m.match(/(https:[/][/]github[.]com[/][^\s,]+[/]issues)/);
+        if (u && !g.url) g.url = u[1];
+        g.count += Number(en.count || 1);
+      });
+    });
+    d.rep.filter(i => this._isDep(i)).forEach(i => {
+      const L = d.loc[i.domain], ph = i.translation_placeholders || {}, k = i.translation_key || i.issue_id;
+      let title = '', desc = '';
+      try { if (L) { title = L('component.' + i.domain + '.issues.' + k + '.title', ph) || ''; desc = L('component.' + i.domain + '.issues.' + k + '.description', ph) || ''; } } catch (e) { }
+      const dl = i.breaks_in_ha_version ? this._ym(i.breaks_in_ha_version) : null;
+      const key = 'rep|' + i.domain + '|' + i.issue_id;
+      const who = i.issue_domain || i.domain;
+      out[key] = { key: key, kind: 'rep', who: who, dl: dl, whats: [title || String(i.issue_id).replace(/_/g, ' ')], hints: [desc.replace(/[*`_]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim()], url: i.learn_more_url || '', count: 1, rep: i };
+    });
+    const ups = Object.keys(h.states).filter(i => i.indexOf('update.') === 0).map(i => h.states[i]);
+    const arr = Object.keys(out).map(k => out[k]);
+    arr.forEach(g => {
+      g.mo = mo(g.dl);
+      if (g.kind === 'custom') {
+        const n = this._norm(g.who);
+        g.upd = n.length >= 4 ? ups.filter(s => { const a = s.attributes || {}; return this._norm(s.entity_id.slice(7)).indexOf(n) >= 0 || this._norm(a.title).indexOf(n) >= 0 || this._norm(a.friendly_name).indexOf(n) >= 0 || this._norm(String(a.release_url || '').split('/').slice(3, 5).join('')).indexOf(n) >= 0; })[0] || null : null;
+      }
+    });
+    arr.sort((a, b) => ((a.mo === null ? 9999 : a.mo) - (b.mo === null ? 9999 : b.mo)) || String(a.who).localeCompare(String(b.who)));
+    return arr;
+  }
+  _fix(g) {
+    if (g.kind === 'custom') return g.upd && g.upd.state === 'on' ? 'upd' : (g.upd ? 'aut' : 'sig');
+    if (g.kind === 'config') return 'cfg';
+    return g.rep && g.rep.is_fixable ? 'gui' : 'man';
+  }
+  _urg(g) {
+    if (g.mo === null) return { c: MD_GRY, l: 'Sans échéance' };
+    if (g.mo <= 3) return { c: MD_RED, l: 'Urgent' };
+    if (g.mo <= 7) return { c: MD_AMB, l: 'À prévoir' };
+    return { c: MD_BLU, l: 'Plus tard' };
+  }
+  _render() {
+    if (!this._hass) return;
+    const e = this._esc.bind(this), mx = this._mix.bind(this), ic = this._ic.bind(this);
+    const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
+    const items = this._data ? this._items() : [];
+    const ig = x => x.rep && x.rep.ignored;
+    const cnt = { u: 0, p: 0, l: 0 }; items.forEach(g => { const u = this._urg(g); if (u.c === MD_RED) cnt.u++; else if (u.c === MD_AMB) cnt.p++; else cnt.l++; });
+    const mine = items.filter(g => g.kind === 'config' || g.kind === 'rep').length, theirs = items.filter(g => g.kind === 'custom').length;
+    const FT = this._ft || this._c.default_filter || '', ftc = {}; items.forEach(g => { const k = this._fix(g); ftc[k] = (ftc[k] || 0) + 1; });
+    const shown = FT && ftc[FT] ? items.filter(g => this._fix(g) === FT) : items;
+    const chip = (t, c) => '<span style="display:inline-block;padding:1px 8px;border-radius:9px;font-size:11px;font-weight:800;white-space:nowrap;background:color-mix(in srgb, ' + c + ' 16%, transparent);color:' + mx(c) + '">' + e(t) + '</span>';
+    const btn = (act, txt, icn, c, extra) => '<span data-act="' + act + '" ' + (extra || '') + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mx(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)">' + ic(icn, 14) + e(txt) + '</span>';
+    const c0 = !this._data ? MD_GRY : (cnt.u ? MD_RED : (cnt.p ? MD_AMB : (items.length ? MD_BLU : MD_GRN)));
+    const sub = !this._data ? 'Lecture du journal et des réparations…' : (items.length ? items.length + ' dépréciation' + (items.length > 1 ? 's' : '') + ' · ' + mine + ' à corriger chez toi · ' + theirs + ' côté auteur' : 'Aucune dépréciation détectée');
+    let body = '<div style="display:flex;align-items:center;gap:10px"><span style="width:34px;height:34px;border-radius:17px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c0 + ' 16%, transparent);color:' + mx(c0) + '">' + ic('spook:shape-clock', 20) + '</span><div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Dépréciations') + '</div><div style="font-size:12px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(sub) + '</div></div>' + btn('rf', this._loading ? '…' : 'Actualiser', 'mdi:refresh', MD_BLU) + '</div>';
+    if (items.length) body += '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px">' + (cnt.u ? chip(cnt.u + ' urgente' + (cnt.u > 1 ? 's' : '') + ' (≤ 3 mois)', MD_RED) : '') + (cnt.p ? chip(cnt.p + ' à prévoir (≤ 7 mois)', MD_AMB) : '') + (cnt.l ? chip(cnt.l + ' plus tard', MD_BLU) : '') + '</div>';
+    if (items.length) body += '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">' + ['upd', 'aut', 'sig', 'cfg', 'gui', 'man'].filter(k => ftc[k]).map(k => { const f = MD_FIX[k], on = FT === k; return '<span data-act="ft" data-f="' + (on ? '' : k) + '" title="' + e(f[3]) + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:3px;padding:2px 9px 2px 6px;border-radius:12px;font-size:11px;font-weight:800;color:' + (on ? '#fff' : mx(f[1])) + ';background:' + (on ? f[1] : 'color-mix(in srgb, ' + f[1] + ' 16%, transparent)') + '">' + ic(f[2], 13) + e(f[0]) + ' ' + ftc[k] + '</span>'; }).join('') + '</div>';
+    if (this._data && this._data.err.length) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Lecture partielle : ' + e(this._data.err.join(' · ')) + '</div>';
+    const KL = { custom: ['Intégration personnalisée', 'mdi:puzzle-outline'], config: ['Ta configuration', 'mdi:file-cog-outline'], rep: ['Réparation Home Assistant', 'mdi:wrench-outline'] };
+    shown.forEach((g, i) => {
+      const u = this._urg(g), kl = KL[g.kind], op = !!this._open[g.key];
+      const fk = MD_FIX[this._fix(g)];
+      const fxb = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px"><span title="' + e(fk[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:' + mx(fk[1]) + ';background:color-mix(in srgb, ' + fk[1] + ' 16%, transparent)">' + ic(fk[2], 11) + e(fk[0]) + '</span>' + (ig(g) ? '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)">Ignorée</span>' : '') + '</div>';
+      const when = g.dl ? MD_FR[g.dl.m - 1] + ' ' + g.dl.y + (g.mo <= 0 ? ' · échéance atteinte' : ' · dans ' + g.mo + ' mois') : '';
+      let st = '', stc = MD_GRY;
+      if (g.kind === 'custom') {
+        const a = g.upd && g.upd.attributes;
+        if (g.upd && g.upd.state === 'on') { st = 'Une mise à jour est disponible (' + e(a.installed_version) + ' → ' + e(a.latest_version) + ') : elle peut contenir le correctif.'; stc = MD_GRN; }
+        else if (g.upd) { st = 'Déjà à jour (' + e(a.installed_version) + ') : l’auteur n’a pas encore corrigé.'; stc = MD_AMB; }
+        else { st = 'Aucune mise à jour suivie pour ce composant : à signaler à l’auteur.'; stc = MD_GRY; }
+      } else if (g.kind === 'config') { st = 'À corriger dans ta configuration : ' + e(g.who) + '.'; stc = MD_AMB; }
+      else { st = ig(g) ? 'Réparation ignorée : à traiter avant l’échéance.' : 'Réparation ouverte.'; stc = ig(g) ? MD_AMB : MD_RED; }
+      const hint = g.hints.filter(x => x).map(x => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0">' + e(x) + '</div>').join('');
+      const acts = (g.url ? btn('open', g.kind === 'custom' ? 'Signaler à l’auteur' : 'En savoir plus', 'mdi:open-in-new', MD_BLU, 'data-url="' + e(g.url) + '"') : '') + (g.upd ? btn('info', 'Mise à jour', 'mdi:package-up', MD_GRN, 'data-id="' + e(g.upd.entity_id) + '"') : '') + (g.rep ? btn('ig', ig(g) ? 'Réactiver' : 'Ignorer', ig(g) ? 'mdi:wrench-outline' : 'spook:wrench-off', MD_GRY, 'data-dom="' + e(g.rep.domain) + '" data-iss="' + e(g.rep.issue_id) + '" data-on="' + (ig(g) ? 0 : 1) + '"') + btn('nav', 'Réparations', 'mdi:wrench-outline', MD_BLU, 'data-url="/config/repairs"') : '');
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + u.c + ';padding-left:8px;margin-top:' + (i ? '1px' : '8px') + '">'
+        + '<div data-act="tog" data-k="' + e(g.key) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">'
+        + '<span style="width:28px;height:28px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + u.c + ' 16%, transparent);color:' + mx(u.c) + '">' + ic(kl[1], 16) + '</span>'
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(g.kind === 'rep' ? g.whats[0] : g.who) + (ig(g) ? ' <span style="font-weight:600;color:var(--secondary-text-color)">(ignorée)</span>' : '') + '</div>'
+        + '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(kl[0]) + (g.kind === 'rep' ? ' · ' + e(g.who) : ' · ' + g.whats.length + ' point' + (g.whats.length > 1 ? 's' : '')) + '</div>' + fxb + '</div>'
+        + '<div style="flex:none;text-align:right"><div style="font-size:11.5px;font-weight:800;color:' + mx(u.c) + '">' + e(g.dl ? g.dl.v : '—') + '</div><div style="font-size:10px;color:var(--secondary-text-color)">' + e(when || u.l) + '</div></div>'
+        + '<span class="mdp-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
+        + '<div data-body="' + e(g.key) + '" style="display:' + (op ? 'block' : 'none') + ';padding:0 0 10px 38px">'
+        + '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + stc + ' 12%, transparent);font-size:11.5px;font-weight:700;color:var(--primary-text-color)">' + ic('mdi:wrench-clock', 14) + ' ' + st + '</div>'
+        + (g.kind === 'rep' ? '' : g.whats.map(w => '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0"><span>•</span><span style="min-width:0;word-break:break-word">' + e(w) + '</span></div>').join(''))
+        + (hint ? '<div style="margin-top:4px">' + hint + '</div>' : '')
+        + (g.count > 1 && g.kind !== 'rep' ? '<div style="margin-top:3px;font-size:10.5px;color:var(--secondary-text-color)">' + g.count + ' occurrences depuis le dernier démarrage</div>' : '')
+        + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + acts + '</div></div></div>';
+    });
+    if (this._data && !items.length) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Rien à signaler dans le journal ni dans les réparations.</div>';
+    body += '<div style="margin-top:8px;padding-top:6px;border-top:1px solid var(--divider-color);font-size:10.5px;color:var(--secondary-text-color)">Sources : avertissements du journal depuis le dernier démarrage de Home Assistant, et réparations (y compris ignorées). Une dépréciation qui n’a pas encore été exécutée n’apparaît pas.</div>';
+    this.innerHTML = '<div style="' + BOX + '">' + body + '</div>';
+  }
+  async _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act');
+    if (a === 'tog') {
+      const k = t.getAttribute('data-k'), b = Array.prototype.filter.call(this.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
+      if (!b) return;
+      const op = b.style.display === 'none';
+      b.style.display = op ? 'block' : 'none';
+      this._open[k] = op;
+      const ch = t.querySelector('.mdp-chev'); if (ch) ch.style.transform = op ? 'rotate(180deg)' : 'none';
+    } else if (a === 'ft') { this._ft = t.getAttribute('data-f') || ''; this._render(); }
+    else if (a === 'rf') { if (!this._loading) this._load(); }
+    else if (a === 'open') window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    else if (a === 'nav') { window.history.pushState(null, '', t.getAttribute('data-url')); window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } })); }
+    else if (a === 'info') { const x = new Event('hass-more-info', { bubbles: true, composed: true }); x.detail = { entityId: t.getAttribute('data-id') }; t.dispatchEvent(x); }
+    else if (a === 'ig') {
+      try { await this._hass.callWS({ type: 'repairs/ignore_issue', domain: t.getAttribute('data-dom'), issue_id: t.getAttribute('data-iss'), ignore: t.getAttribute('data-on') === '1' }); } catch (e) { }
+      this._load();
+    }
+  }
+}
+if (!customElements.get('maj-deprec-card')) customElements.define('maj-deprec-card', MajDeprecCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "", "label": "Tous"}, {"value": "upd", "label": "Mettre à jour"}, {"value": "aut", "label": "Attendre l’auteur"}, {"value": "sig", "label": "Signaler à l’auteur"}, {"value": "cfg", "label": "À modifier chez toi"}, {"value": "gui", "label": "Réparation guidée"}, {"value": "man", "label": "Réparation à faire"}]}}, "default": ""}], lab = {"title": "Titre", "default_filter": "Correctif affiché au chargement"}, hlp = {"default_filter": "Ignoré si aucun élément ne correspond"};
+  if (!customElements.get('maj-deprec-card-editor')) customElements.define('maj-deprec-card-editor', window.__majEditor(sch, lab, hlp));
+  MajDeprecCard.getConfigElement = () => document.createElement('maj-deprec-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-deprec-card', name: 'Dépréciations', description: 'Éléments dépréciés, échéance de suppression et correctif nécessaire' });
+
+}
+
+})();
