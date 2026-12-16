@@ -12,7 +12,21 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - Cache disque persistant, requêtes conditionnelles (ETag) : un dépôt inchangé ne coûte rien.
 - Quota GitHub partagé : la collecte s'arrête avant l'épuisement et garde une réserve pour les actions manuelles.
 - Deux capteurs : « GitHub requêtes restantes » et « Dépôts surveillés ».
-- Commandes WebSocket réservées aux administrateurs : `maj_watch/github` et `maj_watch/status`.
+- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get` et `maj_watch/kv_set`.
+- **Stockage côté serveur** : l'analyse des pré-versions, les notes de version, la vérification des forks et les épingles sont enregistrées dans Home Assistant (sauvegardées avec lui) et partagées entre tous tes appareils. Les données déjà présentes dans le navigateur sont reprises automatiquement au premier chargement.
+- **Indicateurs GraphQL** (avec jeton) : l'état de tous les dépôts (archivé, renommé ou supprimé, dernier commit, issues ouvertes) est relevé en quelques requêtes toutes les 3 heures.
+
+## Épingles
+
+Chaque ligne des cartes **Mises à jour**, **Pré-versions** et **Projets abandonnés** a une punaise.
+Un élément épinglé passe en tête de liste (dans son groupe pour les mises à jour) et se retrouve avec la puce de filtre « Épinglées » ou « Épinglés ».
+Les épingles sont enregistrées côté serveur : elles sont les mêmes sur tous tes appareils.
+
+## Indicateurs de dépôt
+
+Avec un jeton GitHub, les cartes **Pré-versions** et **Projets abandonnés** affichent pour chaque dépôt : *Archivé*, *Renommé : nouveau nom*, *Dépôt introuvable*, le dernier commit et le nombre d'issues ouvertes.
+Un dépôt archivé apparaît dans « Projets abandonnés » même s'il a été mis à jour récemment (puce « Archivés »).
+Sans jeton, ces indicateurs ne sont pas relevés.
 
 ## Installation
 1. Marketplace (HACS) : ajoute ce dépôt comme dépôt personnalisé, catégorie « Intégration », puis installe-le.

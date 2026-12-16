@@ -55,9 +55,14 @@ def addon_infos(hass: HomeAssistant) -> list[dict[str, Any]]:
 class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Parcourt les dépôts du marketplace installés et réchauffe le cache."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: GitHubClient, minutes: int) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, client: GitHubClient, minutes: int, kv: Any = None) -> None:
         super().__init__(hass, _LOGGER, name=DOMAIN, config_entry=entry, update_interval=timedelta(minutes=minutes))
         self.client = client
+        self.kv = kv
+
+    def repo_info(self) -> dict[str, Any]:
+        """Dernier état GraphQL des dépôts : {"t": horodatage, "data": {...}}."""
+        return (self.kv.get("repo_info") if self.kv else None) or {"t": 0, "data": {}}
 
     def repos(self) -> dict[str, str]:
         """Dépôt GitHub -> entité de mise à jour, pour les éléments du marketplace."""
@@ -118,6 +123,16 @@ class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             newest = max(dates, default=0.0)
             if not newest or now - newest > STALE_AFTER:
                 stale.append(full)
+        info_n = {"archived": 0, "renamed": 0, "gone": 0}
+        if not paused and self.kv is not None and client.authenticated:
+            last = self.repo_info()
+            if now - float(last.get("t") or 0) > 3 * 3600:
+                got = await client.graphql_repos(sorted(keep))
+                if got:
+                    self.kv.set("repo_info", {"t": now, "data": got})
+            for v in self.repo_info()["data"].values():
+                for k in info_n:
+                    info_n[k] += int(bool(v.get(k)))
         if not paused:
             for full in sorted(shared):
                 res = await client.get(f"repos/{full}", 2)
@@ -146,6 +161,10 @@ class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "forks": forks,
             "errors": errors,
             "purged": purged,
+            "graphql": bool(client.authenticated),
+            "archived": info_n["archived"],
+            "renamed": info_n["renamed"],
+            "gone": info_n["gone"],
             "paused": paused,
             "last_run": datetime.now().astimezone().isoformat(timespec="seconds"),
         }

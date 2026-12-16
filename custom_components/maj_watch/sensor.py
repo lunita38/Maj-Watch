@@ -70,4 +70,4 @@ class ReposSensor(_Base, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d = self.coordinator.data or {}
-        return {k: d.get(k) for k in ("apps", "apps_solo", "apps_shared", "apps_skipped", "warmed", "stale", "forks", "errors", "purged", "paused", "last_run")}
+        return {k: d.get(k) for k in ("apps", "apps_solo", "apps_shared", "apps_skipped", "graphql", "archived", "renamed", "gone", "warmed", "stale", "forks", "errors", "purged", "paused", "last_run")}

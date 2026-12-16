@@ -153,6 +153,92 @@ if (!G.iv) { G.iv = setInterval(G.tick, 30000); setTimeout(G.tick, 8000); }
 
 }
 
+/* ===== serveur ===== */
+{
+
+const G = window.__majGH;
+G.up = async () => {
+  if (G.srv) return true;
+  if (!G.pp || Date.now() - (G.pt || 0) > 300000) { G.pt = 0; G.pp = G.probe(); }
+  try { await G.pp; } catch (e) { }
+  return !!G.srv;
+};
+const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins'];
+window.__majKV = {
+  ws: async (hass, msg) => {
+    const t = msg.type, key = msg.key;
+    if (KV_KEYS.indexOf(key) >= 0 && (t === 'frontend/get_user_data' || t === 'frontend/set_user_data') && await G.up()) {
+      try {
+        if (t === 'frontend/get_user_data') {
+          const r = await hass.callWS({ type: 'maj_watch/kv_get', key: key });
+          if (r && r.value != null) return { value: r.value };
+          const old = await hass.callWS(msg);
+          if (old && old.value != null) { try { await hass.callWS({ type: 'maj_watch/kv_set', key: key, value: old.value }); } catch (e) { } }
+          return old;
+        }
+        await hass.callWS({ type: 'maj_watch/kv_set', key: key, value: msg.value });
+        return null;
+      } catch (e) { }
+    }
+    return hass.callWS(msg);
+  }
+};
+const P = window.__majPins = {
+  s: {}, subs: new Set(), ld: false,
+  has: k => !!P.s[k],
+  hass: () => { const ha = document.querySelector('home-assistant'); return ha && ha.hass; },
+  fire: () => P.subs.forEach(el => { try { if (el.isConnected) el._render(); } catch (e) { } }),
+  load: async () => {
+    if (P.ld || P.lp) return;
+    const h = P.hass(); if (!h) return;
+    P.lp = true;
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); } catch (e) { }
+    P.lp = false;
+  },
+  toggle: k => {
+    if (P.s[k]) delete P.s[k]; else P.s[k] = Date.now();
+    P.fire();
+    const h = P.hass();
+    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majpins', value: { v: 1, p: P.s } }).catch(() => { });
+  }
+};
+window.__majPinBtn = (key, mode) => {
+  const on = P.has(key), att = mode === 'maj' ? 'data-maj="pin" data-mid="' + window.__majE(key) + '"' : 'data-act="pin" data-k="' + window.__majE(key) + '"';
+  return '<span ' + att + ' title="' + (on ? 'Désépingler' : 'Épingler en haut de la liste') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;width:20px;height:18px;border-radius:9px;color:' + (on ? 'var(--primary-color)' : 'var(--secondary-text-color)') + ';background:' + (on ? 'color-mix(in srgb, var(--primary-color) 16%, transparent)' : 'transparent') + '"><ha-icon icon="' + (on ? 'mdi:pin' : 'mdi:pin-outline') + '" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon></span>';
+};
+const I = window.__majInfo = {
+  m: {}, t: 0,
+  load: async () => {
+    if (Date.now() - I.t < 600000 || I.p) return;
+    const h = P.hass(); if (!h) return;
+    if (!(await G.up())) { I.t = Date.now(); return; }
+    I.p = true;
+    try {
+      const r = await h.callWS({ type: 'maj_watch/repo_info' }), d = (r && r.data) || {}, m = {};
+      Object.keys(d).forEach(k => { m[k.toLowerCase()] = d[k]; });
+      I.m = m; I.at = r && r.t;
+      P.fire();
+    } catch (e) { }
+    I.t = Date.now(); I.p = false;
+  },
+  of: full => I.m[String(full || '').toLowerCase()] || null
+};
+window.__majInfoArc = full => { const i = I.of(full); return !!(i && i.archived); };
+window.__majInfoChips = full => {
+  const i = I.of(full), out = [];
+  if (!i) return out;
+  const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)';
+  if (i.gone) return [['Dépôt introuvable', RED, 'mdi:alert-circle-outline']];
+  if (i.archived) out.push(['Archivé', RED, 'mdi:archive']);
+  if (i.renamed && i.name) out.push(['Renommé : ' + i.name, AMB, 'mdi:rename']);
+  const c = Date.parse(i.commit || i.pushed || '');
+  if (c) { const mo = Math.floor((Date.now() - c) / 2629800000); out.push(['dernier commit : ' + (mo < 1 ? 'ce mois-ci' : mo >= 24 ? Math.floor(mo / 12) + ' ans' : mo + ' mois'), mo >= 6 ? AMB : GRY, 'mdi:source-commit']); }
+  if (i.issues > 0) out.push([i.issues + ' issue' + (i.issues > 1 ? 's' : '') + ' ouverte' + (i.issues > 1 ? 's' : ''), GRY, 'mdi:alert-circle-outline']);
+  return out;
+};
+
+}
+
 /* ===== header ===== */
 {
 const MH = { BLU: 'hsl(205, 85%, 55%)', PUR: 'hsl(280, 60%, 58%)', AMB: 'hsl(38, 95%, 50%)', GRN: 'hsl(135, 55%, 42%)', RED: 'hsl(6, 85%, 56%)', GRY: 'hsl(220, 10%, 55%)', TEAL: 'hsl(188, 70%, 42%)' };
@@ -315,7 +401,7 @@ class MajHeaderCard extends HTMLElement {
   async _purge() {
     if (this._busy) return;
     const h = this._hass;
-    const sz = async k => { try { const r = await h.callWS({ type: 'frontend/get_user_data', key: k }); return r && r.value ? Math.round(JSON.stringify(r.value).length / 1024) : 0; } catch (er) { return 0; } };
+    const sz = async k => { try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: k }); return r && r.value ? Math.round(JSON.stringify(r.value).length / 1024) : 0; } catch (er) { return 0; } };
     const a = await sz('majh_store'), b = await sz('majp_store');
     if (!window.confirm('Purger toutes les mémoires de la vue MAJ ?\n\n• Changelogs de l’historique : ' + a + ' Ko\n• Analyse des pré-versions : ' + b + ' Ko\n• Caches de la page (changelogs, analyses, jetons)\n\nTout sera relu depuis GitHub et Home Assistant (la première analyse des pré-versions est un peu longue).')) return;
     this._busy = true; this._render();
@@ -323,8 +409,8 @@ class MajHeaderCard extends HTMLElement {
       const he = this._find('maj-histo-card'), pe = this._find('maj-prerelease-card');
       if (he) { clearTimeout(he._ssT); he._nst = {}; he._fxm = {}; he._notes = {}; he._rl = 0; }
       if (pe) { clearTimeout(pe._ssT); pe._st = { v: 1, repos: {}, notes: {} }; pe._nl = {}; }
-      try { await h.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (er) { }
-      try { await h.callWS({ type: 'frontend/set_user_data', key: 'majp_store', value: { v: 1, repos: {}, notes: {} } }); } catch (er) { }
+      try { await window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (er) { }
+      try { await window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majp_store', value: { v: 1, repos: {}, notes: {} } }); } catch (er) { }
       try { ['majh_store', 'majh_fx1', 'majp_store'].forEach(k => localStorage.removeItem(k)); } catch (er) { }
       window.__majPreFlag = {}; window.__majRep = undefined; window.__majTok = undefined;
       const M = window.__majMkt; if (M) { M._rp = null; M.rl = 0; M.noWs = false; M.wsKo = 0; M.wsOk = 0; M.pfx = null; M.vr = {}; }
@@ -373,6 +459,7 @@ class MajUpdatesCard extends HTMLElement {
   }
   connectedCallback() { if (this._hass && !this._root) this._render(); }
   _render() {
+    window.__majPins.subs.add(this); window.__majPins.load();
     if (!this._root) { this._root = this.attachShadow({ mode: 'open' }); }
     let html = '';
     try { html = build(this._c || {}, this._hass); } catch (e) { html = '<div style="color:var(--error-color);padding:8px">Erreur : ' + String(e && e.message || e) + '</div>'; }
@@ -450,6 +537,8 @@ const build = (variables, hass) => {
       OPEN[id] = d.open;
       const ch = el.querySelector('.maj-chev');
       if (ch) ch.style.transform = d.open ? 'rotate(180deg)' : 'none';
+    } else if (a === 'pin') {
+      window.__majPins.toggle(id);
     } else if (a === 'chk') {
       if (SEL[id]) delete SEL[id]; else SEL[id] = true;
       majRefresh();
@@ -696,7 +785,7 @@ const build = (variables, hass) => {
     const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
     const an = anOf(s), pre = isPre(s), sc = SCHE[id];
     const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
-    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [window.__majPinBtn('upd:' + id, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
@@ -751,6 +840,7 @@ const build = (variables, hass) => {
   const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
   const PRED = {
     all: () => true,
+    pin: s => window.__majPins.has('upd:' + s.entity_id),
     maj: s => vkind(s) === 'maj',
     sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
     fix: s => { const an2 = anOf(s); return !!(an2 && an2.fix); },
@@ -759,7 +849,7 @@ const build = (variables, hass) => {
     app: s => grpOf(s) === 'app',
     sch: s => !!SCHE[s.entity_id]
   };
-  const FL = [['all', 'Toutes'], ['maj', 'Majeures'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
+  const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['maj', 'Majeures'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
   const fc = {};
   FL.forEach(f => { fc[f[0]] = list.filter(PRED[f[0]]).length; });
   const flt = PRED[FLT] ? FLT : 'all';
@@ -767,6 +857,7 @@ const build = (variables, hass) => {
   if (SRT === 'sev') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (sevOf(y) - sevOf(x)) || nmOf(x).localeCompare(nmOf(y)));
   else if (SRT === 'rec') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (Date.parse(y.last_changed) - Date.parse(x.last_changed)));
   else if (SRT === 'nom') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || nmOf(x).localeCompare(nmOf(y)));
+  listF = listF.filter(s => window.__majPins.has('upd:' + s.entity_id)).concat(listF.filter(s => !window.__majPins.has('upd:' + s.entity_id)));
   const chipF = (act, k, t, on, cn) => `<span data-maj="${act}" data-mid="${k}" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${on ? '#fff' : 'var(--primary-text-color)'};background:${on ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'}">${esc(t)}${cn === undefined ? '' : ' ' + cn}</span>`;
   const ctlHtml = n && v.show_filters !== false ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${FL.filter(f => f[0] === 'all' || fc[f[0]] || f[0] === flt).map(f => chipF('flt', f[0], f[1], flt === f[0], fc[f[0]])).join('')}</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Tri</span>${[['grp', 'Catégories'], ['sev', 'Gravité'], ['rec', 'Récentes'], ['nom', 'A → Z']].map(f => chipF('srt', f[0], f[1], SRT === f[0])).join('')}</div>` : '';
   const emptyF = n && !listF.length ? `<div style="margin-top:10px;font-size:12px;color:var(--secondary-text-color)">Aucune mise à jour ne correspond à ce filtre.</div>` : '';
@@ -887,6 +978,7 @@ const PU_FLT = {
   all: () => true,
   maj: x => puKind(x.inst, x.tag) === 'maj', min: x => puKind(x.inst, x.tag) === 'min', pat: x => puKind(x.inst, x.tag) === 'pat', unk: x => puKind(x.inst, x.tag) === 'unk',
   rc: x => puType(x.tag) === 'rc', beta: x => puType(x.tag) === 'beta', alpha: x => puType(x.tag) === 'alpha', dev: x => puType(x.tag) === 'dev',
+  pin: x => window.__majPins.has('repo:' + x.full),
   rec: (x, n) => n - x.at < PU_REC, multi: x => x.pres.length > 1, old: x => puOld(x)
 };
 const PU_SRT = {
@@ -903,7 +995,8 @@ class MajPreCard extends HTMLElement {
     this._thr();
     if (this._f === undefined) { let v = null; try { v = JSON.parse(localStorage.getItem('majp_view') || 'null'); } catch (er) { } this._f = v && PU_FLT[v.f] ? v.f : (PU_FLT[this._c.default_filter] ? this._c.default_filter : 'all'); this._s = v && PU_SRT[v.s] ? v.s : (PU_SRT[this._c.default_sort] ? this._c.default_sort : 'rec'); }
     const now = Date.now(), f = PU_FLT[this._f] || PU_FLT.all;
-    return all.filter(x => f(x, now)).sort(PU_SRT[this._s] || PU_SRT.rec);
+    const r = all.filter(x => f(x, now)).sort(PU_SRT[this._s] || PU_SRT.rec), Pn = window.__majPins;
+    return r.filter(x => Pn.has('repo:' + x.full)).concat(r.filter(x => !Pn.has('repo:' + x.full)));
   }
   setConfig(c) {
     this._c = Object.assign({}, this._bg ? window.__majCfgGet('maj-prerelease-card') : (c || {}));
@@ -960,7 +1053,7 @@ class MajPreCard extends HTMLElement {
     if (this._sl) return this._sl;
     this._sl = (async () => {
       let v = null;
-      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majp_store' }); v = r && r.value; } catch (e) { }
+      try { const r = await window.__majKV.ws(this._hass, { type: 'frontend/get_user_data', key: 'majp_store' }); v = r && r.value; } catch (e) { }
       if (!v) { try { v = JSON.parse(localStorage.getItem('majp_store') || 'null'); } catch (e) { } }
       if (v && v.repos) this._st = { v: 1, repos: v.repos || {}, notes: v.notes || {} };
     })();
@@ -973,7 +1066,7 @@ class MajPreCard extends HTMLElement {
       Object.keys(this._st.repos).forEach(k => { if (!known[k]) delete this._st.repos[k]; });
       Object.keys(this._st.notes).forEach(k => { const r = this._st.repos[k]; if (!r || !r.res) delete this._st.notes[k]; });
       const v = { v: 1, repos: this._st.repos, notes: this._st.notes };
-      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majp_store', value: v }); } catch (e) { try { localStorage.setItem('majp_store', JSON.stringify(v)); } catch (e2) { } }
+      try { await window.__majKV.ws(this._hass, { type: 'frontend/set_user_data', key: 'majp_store', value: v }); } catch (e) { try { localStorage.setItem('majp_store', JSON.stringify(v)); } catch (e2) { } }
     }, 2500);
   }
   _eval(c, list) {
@@ -1096,6 +1189,7 @@ class MajPreCard extends HTMLElement {
   }
   _render() {
     this._thr();
+    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); }
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1120,7 +1214,7 @@ class MajPreCard extends HTMLElement {
       const cnt = k => all.filter(x => PU_FLT[k](x, now)).length;
       const chip = (act, v, txt, on, c) => '<span data-act="' + act + '" data-v="' + v + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:13px;font-size:11px;font-weight:800;white-space:nowrap;color:' + (on ? '#fff' : mx(c)) + ';background:' + (on ? c : 'color-mix(in srgb, ' + c + ' 12%, transparent)') + ';border:1px solid color-mix(in srgb, ' + c + ' 40%, transparent)">' + e(txt) + '</span>';
       const lab = t => '<div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin:8px 0 4px">' + e(t) + '</div>';
-      const FL = [['all', 'Toutes', PU_PUR], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', '7 derniers jours', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
+      const FL = [['all', 'Toutes', PU_PUR], ['pin', 'Épinglées', PU_PUR], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', Math.round(PU_REC / 864e5) + ' derniers jours', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
       const SO = [['rec', 'Récentes'], ['cat', 'Catégories'], ['typ', 'Maturité'], ['az', 'A→Z'], ['cum', 'Cumul'], ['gap', 'Écart stable']];
       body += lab('Filtrer' + (items.length !== n ? ' · ' + items.length + ' / ' + n + ' affichées' : '')) + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.filter(x => x[0] === 'all' || x[0] === f || cnt(x[0]) > 0).map(x => chip('pf', x[0], x[1] + ' ' + cnt(x[0]), f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], PU_BLU)).join('') + '</div>';
     }
@@ -1131,8 +1225,8 @@ class MajPreCard extends HTMLElement {
       const gk = this._s === 'cat' ? puKind(it.inst, it.tag) : (this._s === 'typ' ? puType(it.tag) : null);
       if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
       const canInst = (it.feat & 2) && !it.prog;
-      const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []);
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
+      const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
       body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
@@ -1153,6 +1247,7 @@ class MajPreCard extends HTMLElement {
     if (!t) return;
     const a = t.getAttribute('data-act'), id = t.getAttribute('data-id'), k = t.getAttribute('data-k'), h = this._hass;
     const it = id ? this._items().filter(x => x.id === id)[0] : null;
+    if (a === 'pin') { window.__majPins.toggle(k); return; }
     if (a === 'tog') {
       const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
       if (!b) return;
@@ -1202,6 +1297,8 @@ const MF_30J = 30 * 864e5;
 const MF_GEN = /^(index|main|card|bundle|dist|script|app|component)[.]js$/i;
 const MF_FLT = {
   rel: it => it.alts.length > 0 || it.forks.length > 0,
+  pin: it => window.__majPins.has('repo:' + it.full),
+  arc: it => window.__majInfoArc(it.full),
   all: () => true,
   mkt: it => it.alts.length > 0,
   frk: it => it.forks.length > 0,
@@ -1244,7 +1341,7 @@ class MajForkCard extends HTMLElement {
   _storeLoad() {
     return (async () => {
       let v = null;
-      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majf_store' }); v = r && r.value; } catch (e) { }
+      try { const r = await window.__majKV.ws(this._hass, { type: 'frontend/get_user_data', key: 'majf_store' }); v = r && r.value; } catch (e) { }
       if (!v) { try { v = JSON.parse(localStorage.getItem('majf_store') || 'null'); } catch (e) { } }
       if (v && v.repos) this._st = { v: 1, repos: v.repos };
       let w = null; try { w = JSON.parse(localStorage.getItem('majf_view') || 'null'); } catch (e) { }
@@ -1258,7 +1355,7 @@ class MajForkCard extends HTMLElement {
       const keep = {}; this._items.forEach(i => { keep[i.full] = 1; });
       Object.keys(this._st.repos).forEach(k => { if (!keep[k]) delete this._st.repos[k]; });
       const v = { v: 1, repos: this._st.repos };
-      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majf_store', value: v }); } catch (e) { try { localStorage.setItem('majf_store', JSON.stringify(v)); } catch (e2) { } }
+      try { await window.__majKV.ws(this._hass, { type: 'frontend/set_user_data', key: 'majf_store', value: v }); } catch (e) { try { localStorage.setItem('majf_store', JSON.stringify(v)); } catch (e2) { } }
     }, 2500);
   }
   async _load() {
@@ -1284,7 +1381,7 @@ class MajForkCard extends HTMLElement {
       if (r.domain) (dom[r.domain] = dom[r.domain] || []).push(r);
       if (r.file_name && !MF_GEN.test(r.file_name)) (fil[r.file_name] = fil[r.file_name] || []).push(r);
     });
-    this._items = rows.filter(r => r.installed && ts(r) && now - ts(r) > MF_6M).map(r => {
+    this._items = rows.filter(r => r.installed && ts(r) && (now - ts(r) > MF_6M || window.__majInfoArc(r.full_name))).map(r => {
       const t = ts(r), alt = {};
       [(r.domain && dom[r.domain]) || [], (r.file_name && fil[r.file_name]) || []].forEach(l => l.forEach(o => {
         const to = ts(o);
@@ -1356,6 +1453,7 @@ class MajForkCard extends HTMLElement {
   }
   _render() {
     this._thr();
+    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); }
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1370,7 +1468,7 @@ class MajForkCard extends HTMLElement {
     const all = this._items, now = Date.now();
     const nr = all.filter(MF_FLT.rel).length;
     const f = this._f || 'rel', s = this._s || 'age';
-    const items = all.filter(MF_FLT[f]).sort(MF_SRT[s]);
+    const items0 = all.filter(MF_FLT[f]).sort(MF_SRT[s]), items = items0.filter(x => window.__majPins.has('repo:' + x.full)).concat(items0.filter(x => !window.__majPins.has('repo:' + x.full)));
     const c0 = nr ? MF_TEAL : MF_GRY;
     let sub;
     if (this._busy) sub = 'Lecture du marketplace…';
@@ -1382,7 +1480,7 @@ class MajForkCard extends HTMLElement {
     if (this._err) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">' + e(this._err) + '</div>';
     if (this._ferr) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Forks GitHub : ' + e(this._ferr) + (/limite/.test(this._ferr) ? ' (reprise automatique dans 10 min)' : '') + '</div>';
     if (all.length) {
-      const FL = [['rel', 'Avec relève', MF_TEAL], ['all', 'Tous', MF_GRY], ['mkt', 'Marketplace', MF_TEAL], ['frk', 'Forks GitHub', MF_PUR], ['old', '+1 an', MF_RED]];
+      const FL = [['rel', 'Avec relève', MF_TEAL], ['pin', 'Épinglés', MF_PUR], ['arc', 'Archivés', MF_RED], ['all', 'Tous', MF_GRY], ['mkt', 'Marketplace', MF_TEAL], ['frk', 'Forks GitHub', MF_PUR], ['old', '+1 an', MF_RED]];
       const SO = [['age', 'Plus anciens'], ['star', 'Étoiles'], ['rel', 'Relève récente']];
       body += lab('Filtrer') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.map(x => chip('pf', x[0], x[1] + ' ' + all.filter(MF_FLT[x[0]]).length, f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], MF_BLU)).join('') + '</div>';
     }
@@ -1391,7 +1489,7 @@ class MajForkCard extends HTMLElement {
     items.forEach((it, i) => {
       const op = !!this._open[it.full], months = Math.floor((now - it.at) / 2629800000), ac = months >= 12 ? MF_RED : MF_AMB, rel = it.alts.length || it.forks.length;
       const rc = rel ? MF_TEAL : MF_GRY;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + '</div>';
       let det = '';
       if (it.alts.length) det += lab('Dans le marketplace') + it.alts.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">mis à jour ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.inst ? ' · déjà installé' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
       if (it.forks.length) {
@@ -1412,6 +1510,7 @@ class MajForkCard extends HTMLElement {
     const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!t) return;
     const a = t.getAttribute('data-act'), v = t.getAttribute('data-v'), k = t.getAttribute('data-k');
+    if (a === 'pin') { window.__majPins.toggle(k); return; }
     if (a === 'tog') { this._open[k] = !this._open[k]; this._render(); }
     else if (a === 'pf' || a === 'ps') {
       if (a === 'pf') this._f = v; else this._s = v;
@@ -1566,7 +1665,7 @@ class MajHistoCard extends HTMLElement {
     if (!window.confirm('Purger la mémoire des changelogs ? Ils seront relus depuis GitHub.')) return;
     if (this._ssT) clearTimeout(this._ssT);
     this._nst = {}; this._fxm = {}; this._notes = {}; this._rl = 0;
-    try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (e) { }
+    try { await window.__majKV.ws(this._hass, { type: 'frontend/set_user_data', key: 'majh_store', value: { v: 1, notes: {}, fx: {} } }); } catch (e) { }
     try { localStorage.removeItem('majh_store'); localStorage.removeItem('majh_fx1'); } catch (e) { }
     this._render();
     this._prefetch();
@@ -1576,7 +1675,7 @@ class MajHistoCard extends HTMLElement {
     if (this._sl) return this._sl;
     this._sl = (async () => {
       let v = null;
-      try { const r = await this._hass.callWS({ type: 'frontend/get_user_data', key: 'majh_store' }); v = r && r.value; } catch (e) { }
+      try { const r = await window.__majKV.ws(this._hass, { type: 'frontend/get_user_data', key: 'majh_store' }); v = r && r.value; } catch (e) { }
       if (!v) { try { v = JSON.parse(localStorage.getItem('majh_store') || 'null'); } catch (e) { } }
       this._fxm = (v && v.fx) || {};
       this._nst = (v && v.notes) || {};
@@ -1590,7 +1689,7 @@ class MajHistoCard extends HTMLElement {
       Object.keys(ns).forEach(k => { if (!ns[k] || (ns[k].t || 0) < lim) delete ns[k]; });
       Object.keys(fx).forEach(k => { if (!fx[k] || (fx[k].t || 0) < lim) delete fx[k]; });
       const v = { v: 1, notes: ns, fx: fx };
-      try { await this._hass.callWS({ type: 'frontend/set_user_data', key: 'majh_store', value: v }); } catch (e) { try { localStorage.setItem('majh_store', JSON.stringify(v)); } catch (e2) { } }
+      try { await window.__majKV.ws(this._hass, { type: 'frontend/set_user_data', key: 'majh_store', value: v }); } catch (e) { try { localStorage.setItem('majh_store', JSON.stringify(v)); } catch (e2) { } }
     }, 2500);
   }
   _rxs() {

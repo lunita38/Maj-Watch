@@ -17,6 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CARDS_URL, CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN, VERSION
 from .coordinator import MajWatchCoordinator
+from .store import MajKV
 from .github import GitHubClient
 from .websocket import async_register_commands
 
@@ -30,6 +31,7 @@ class MajWatchData:
 
     client: GitHubClient
     coordinator: MajWatchCoordinator
+    kv: MajKV
 
 
 type MajWatchConfigEntry = ConfigEntry[MajWatchData]
@@ -51,9 +53,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MajWatchConfigEntry) -> 
     minutes = int(entry.options.get(CONF_INTERVAL, DEFAULT_INTERVAL))
     client = GitHubClient(async_get_clientsession(hass), token, Store(hass, 1, f"{DOMAIN}.cache"))
     await client.async_load()
-    coordinator = MajWatchCoordinator(hass, entry, client, minutes)
+    kv = MajKV(Store(hass, 1, f"{DOMAIN}.data"))
+    await kv.async_load()
+    coordinator = MajWatchCoordinator(hass, entry, client, minutes, kv)
     coordinator.async_set_updated_data({})
-    entry.runtime_data = MajWatchData(client, coordinator)
+    entry.runtime_data = MajWatchData(client, coordinator, kv)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 
@@ -70,6 +74,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: MajWatchConfigEntry) ->
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.client.async_save()
+        await entry.runtime_data.kv.async_save()
     return ok
 
 

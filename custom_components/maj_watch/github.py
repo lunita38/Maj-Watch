@@ -226,6 +226,60 @@ class GitHubClient:
         except Exception:  # noqa: BLE001 - réseau indisponible : on garde les dernières valeurs
             pass
 
+    async def graphql_repos(self, names: list[str]) -> dict[str, dict[str, Any]]:
+        """État de nombreux dépôts en peu de requêtes (GraphQL, jeton obligatoire).
+
+        Retourne {nom demandé: infos}. Un dépôt supprimé ou devenu privé vaut {"gone": True}.
+        """
+        if not self._token or not names or self.paused(2):
+            return {}
+        out: dict[str, dict[str, Any]] = {}
+        safe = [n for n in names if re.fullmatch(r"[\w.-]+/[\w.-]+", n)]
+        for i in range(0, len(safe), 40):
+            chunk = safe[i : i + 40]
+            parts = []
+            for k, full in enumerate(chunk):
+                owner, repo = full.split("/", 1)
+                parts.append(
+                    f'r{k}: repository(owner: "{owner}", name: "{repo}") {{ nameWithOwner isArchived isFork '
+                    "pushedAt stargazerCount issues(states: OPEN) { totalCount } "
+                    "latestRelease { tagName publishedAt isPrerelease } "
+                    "defaultBranchRef { target { ... on Commit { committedDate } } } }"
+                )
+            body = {"query": "query { " + " ".join(parts) + " }"}
+            try:
+                async with asyncio.timeout(40):
+                    async with self._session.post(API + "graphql", headers=self._headers(), json=body) as resp:
+                        if resp.status != 200:
+                            if resp.status in (401, 403):
+                                self._lock_until = max(self._lock_until, self._now() + 600) if resp.status == 403 else self._lock_until
+                            break
+                        data = await resp.json()
+            except Exception:  # noqa: BLE001
+                break
+            res = (data or {}).get("data") or {}
+            for k, full in enumerate(chunk):
+                node = res.get(f"r{k}")
+                if node is None:
+                    out[full] = {"gone": True}
+                    continue
+                commit = (((node.get("defaultBranchRef") or {}).get("target")) or {}).get("committedDate")
+                rel = node.get("latestRelease") or {}
+                out[full] = {
+                    "name": node.get("nameWithOwner"),
+                    "renamed": str(node.get("nameWithOwner", full)).lower() != full.lower(),
+                    "archived": bool(node.get("isArchived")),
+                    "fork": bool(node.get("isFork")),
+                    "pushed": node.get("pushedAt"),
+                    "commit": commit,
+                    "stars": node.get("stargazerCount"),
+                    "issues": (node.get("issues") or {}).get("totalCount"),
+                    "release": rel.get("tagName"),
+                    "release_at": rel.get("publishedAt"),
+                    "release_pre": bool(rel.get("isPrerelease")),
+                }
+        return out
+
     async def get(self, path: str, prio: int = 2) -> dict[str, Any]:
         """Retourne la réponse GitHub (cache, requête conditionnelle ou requête réelle)."""
         ttl = ttl_for(path)

@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 1.2.0 — 2026-12-16
+
+### Nouveau
+- **Épingles** : épingle des éléments dans les cartes Mises à jour, Pré-versions et Projets abandonnés ; ils passent en tête et se filtrent avec une puce dédiée. Partagées entre appareils.
+- **Indicateurs de dépôt (GraphQL, avec jeton)** : archivé, renommé, introuvable, dernier commit, issues ouvertes, affichés dans Pré-versions et Projets abandonnés. Un dépôt archivé est listé dans Projets abandonnés même récemment mis à jour, avec une puce « Archivés ».
+- **Stockage côté serveur** des données calculées par les cartes (analyse des pré-versions, notes de version, forks vérifiés, épingles), sauvegardé avec Home Assistant et partagé entre appareils. Reprise automatique des données déjà stockées dans le navigateur.
+- Nouveaux capteurs : attributs `graphql`, `archived`, `renamed` et `gone` sur « Dépôts surveillés ».
+- Nouvelles commandes WebSocket : `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set` (administrateurs).
+
+### Corrigé
+- Pré-versions : la puce « 7 derniers jours » affichait toujours 7 même si le réglage `recent_days` était différent.
+
+### Mise à jour
+Installe la 1.2.0, redémarre Home Assistant, puis réinitialise le cache du frontend. Aucun réglage à refaire.
+
 ## 1.1.1 — 2026-12-16
 
 ### Corrigé
