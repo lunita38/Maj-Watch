@@ -1,0 +1,17 @@
+{
+  "domain": "maj_watch",
+  "name": "MAJ Watch",
+  "codeowners": [
+    "@lunita38"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/lunita38/maj-watch",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/lunita38/maj-watch/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

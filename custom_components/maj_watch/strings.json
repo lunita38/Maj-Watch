@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MAJ Watch",
+        "description": "Collecte GitHub côté serveur pour la vue MAJ. Le jeton est facultatif mais recommandé : il porte la limite de 60 à 5 000 requêtes par heure (jeton en lecture seule, sans aucun droit).",
+        "data": { "token": "Jeton GitHub (facultatif)", "interval": "Intervalle de collecte" }
+      }
+    },
+    "error": { "invalid_auth": "Jeton refusé par GitHub", "cannot_connect": "GitHub est injoignable" },
+    "abort": { "already_configured": "MAJ Watch est déjà configurée" }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "MAJ Watch",
+        "data": { "token": "Jeton GitHub (facultatif)", "interval": "Intervalle de collecte" }
+      }
+    },
+    "error": { "invalid_auth": "Jeton refusé par GitHub", "cannot_connect": "GitHub est injoignable" }
+  }
+}
