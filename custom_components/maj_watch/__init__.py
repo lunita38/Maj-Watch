@@ -17,6 +17,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import CARDS_URL, CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN, VERSION
 from .coordinator import MajWatchCoordinator
+from .history import async_start_history
 from .store import MajKV
 from .github import GitHubClient
 from .websocket import async_register_commands
@@ -58,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MajWatchConfigEntry) -> 
     coordinator = MajWatchCoordinator(hass, entry, client, minutes, kv)
     coordinator.async_set_updated_data({})
     entry.runtime_data = MajWatchData(client, coordinator, kv)
+    entry.async_on_unload(async_start_history(hass, kv))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
 

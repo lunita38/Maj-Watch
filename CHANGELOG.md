@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 1.4.0 — 2026-12-16
+
+### Nouveau
+- **Notes** sur les éléments (Mises à jour, Pré-versions, Projets abandonnés), affichées aussi dans l'Historique. Stockées côté serveur.
+- **Carte « Tendances et données »** (`custom:maj-trends-card`) : mises à jour par mois, éléments les plus mis à jour, dépôts qui ralentissent ou reprennent, courbe du quota GitHub, export et import.
+- **Historique long** des mises à jour installées enregistré par l'intégration (5 000 événements), indépendant des cartes affichées.
+- **Tendances d'abandon** : relevé hebdomadaire de l'activité des dépôts (avec jeton) et historique du quota.
+- **Notifications** des éléments épinglés (nouvelle pré-version, archivé, renommé, mise à jour disponible) : notification persistante et événement `maj_watch_pinned`. Option dans la configuration.
+- **Export / import** des épingles, notes, historique et tendances, en fusion ou en remplacement.
+- Nouvelles commandes WebSocket : `maj_watch/insights`, `maj_watch/export`, `maj_watch/import` (administrateurs).
+
+### Mise à jour
+Installe la 1.4.0, redémarre Home Assistant, puis réinitialise le cache du frontend. Aucun réglage à refaire ; l'option de notifications est activée par défaut.
+
 ## 1.3.0 — 2026-12-16
 
 ### Nouveau

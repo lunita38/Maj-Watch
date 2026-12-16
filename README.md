@@ -6,13 +6,23 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
+## Dernière version : 1.4.0
+
+- **Notes** sur chaque élément (bouton note à côté de la punaise), visibles dans les listes et dans l'historique.
+- **Nouvelle carte « Tendances et données »** : historique long des mises à jour, dépôts qui ralentissent ou reprennent, consommation GitHub, export et import.
+- **Notifications** pour les éléments épinglés (nouvelle pré-version, dépôt archivé ou renommé, mise à jour disponible), option activable dans la configuration.
+- **Historique long côté serveur** des mises à jour installées, conservé même sans carte affichée.
+- **Export / import** des épingles, notes, historique et tendances (fusion ou remplacement).
+
+Détail des versions précédentes : [CHANGELOG.md](CHANGELOG.md).
+
 ## Fonctionnalités
 - Collecte en arrière-plan, sans dashboard ouvert (toutes les 30 min par défaut, réglable de 10 à 240 min).
 - Éléments du marketplace et applications (add-ons) suivis ; les dépôts désinstallés sont retirés du cache.
 - Cache disque persistant, requêtes conditionnelles (ETag) : un dépôt inchangé ne coûte rien.
 - Quota GitHub partagé : la collecte s'arrête avant l'épuisement et garde une réserve pour les actions manuelles.
 - Deux capteurs : « GitHub requêtes restantes » et « Dépôts surveillés ».
-- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get` et `maj_watch/kv_set`.
+- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/insights`, `maj_watch/export` et `maj_watch/import`.
 - **Stockage côté serveur** : l'analyse des pré-versions, les notes de version, la vérification des forks et les épingles sont enregistrées dans Home Assistant (sauvegardées avec lui) et partagées entre tous tes appareils. Les données déjà présentes dans le navigateur sont reprises automatiquement au premier chargement.
 - **Indicateurs GraphQL** (avec jeton) : l'état de tous les dépôts (archivé, renommé ou supprimé, dernier commit, issues ouvertes) est relevé en quelques requêtes toutes les 3 heures.
 
@@ -22,6 +32,31 @@ Chaque ligne des cartes **Mises à jour**, **Pré-versions** et **Projets abando
 Un élément épinglé passe en tête de liste (dans son groupe pour les mises à jour) et se retrouve avec la puce de filtre « Épinglées » ou « Épinglés ».
 Les épingles sont enregistrées côté serveur : elles sont les mêmes sur tous tes appareils.
 La carte **Historique** repère les mises à jour qui concernent un élément épinglé : une punaise devant le nom, une puce de filtre « Épinglées » et un compteur dans le résumé. Le rapprochement se fait par l'entité de mise à jour ou par le dépôt GitHub (même élément épinglé depuis Pré-versions ou Projets abandonnés).
+
+## Notes
+
+Le bouton note, à côté de la punaise, ouvre une petite fenêtre de saisie (500 caractères). La note s'affiche sous la ligne de l'élément dans Mises à jour, Pré-versions et Projets abandonnés, et dans l'Historique pour les mises à jour du même élément. Elle est enregistrée côté serveur, donc identique sur tous tes appareils.
+
+## Notifications des éléments épinglés
+
+Chaque heure de collecte, l'intégration compare l'état des éléments épinglés avec le dernier connu. Elle crée une notification persistante et déclenche l'événement `maj_watch_pinned` (utilisable dans une automatisation) quand :
+- un dépôt épinglé est archivé ou renommé ;
+- un dépôt épinglé reçoit une nouvelle pré-version ;
+- un élément épinglé a une mise à jour disponible.
+
+La première observation d'un élément sert de référence et ne notifie pas. L'option « Notifications des éléments épinglés » se règle dans la configuration de l'intégration.
+
+## Historique long, tendances et quota
+
+L'intégration enregistre chaque mise à jour installée (jusqu'à 5 000 événements), même quand aucun tableau de bord n'est ouvert. Avec un jeton, elle relève aussi une fois par semaine l'activité de chaque dépôt (jusqu'à 2 ans) et conserve l'historique du quota GitHub. La carte **Tendances et données** en tire :
+- le nombre de mises à jour par mois et les éléments les plus souvent mis à jour ;
+- les dépôts qui **ralentissent** (actifs puis sans commit depuis plus de 3 mois) ou qui **reprennent** ;
+- la courbe du quota restant.
+L'historique commence à l'installation de la 1.4.0 ; les tendances demandent au moins 8 semaines de relevés.
+
+## Export et import
+
+Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
 
 ## Indicateurs de dépôt
 
@@ -43,7 +78,7 @@ Sans jeton, ces indicateurs ne sont pas relevés.
 
 ## Cartes du tableau de bord
 
-Les six cartes sont fournies par l'intégration et chargées automatiquement (aucune ressource à ajouter).
+Les sept cartes sont fournies par l'intégration et chargées automatiquement (aucune ressource à ajouter).
 Elles apparaissent dans le sélecteur de cartes sous « MAJ » et se règlent depuis l'éditeur visuel (ou en YAML).
 Elles fonctionnent en thème clair comme en thème sombre.
 
@@ -55,6 +90,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
 | Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
+| Tendances et données | `custom:maj-trends-card` | Historique long, tendances des dépôts, quota GitHub, export et import. |
 
 ### Options (éditeur visuel ou YAML)
 
@@ -74,6 +110,9 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Historique | `days` | `7` | Période affichée (1 à 90 jours). |
 | Historique | `default_filter` | `all` | Filtre au chargement. |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. |
+| Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |
+| Tendances | `top` | `5` | Éléments par liste (3 à 20). |
+| Tendances | `show_history`, `show_trends`, `show_quota`, `show_data` | `true` | Affiche ou masque chaque bloc. |
 
 Exemple :
 

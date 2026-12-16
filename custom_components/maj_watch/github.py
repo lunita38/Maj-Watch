@@ -226,6 +226,11 @@ class GitHubClient:
         except Exception:  # noqa: BLE001 - réseau indisponible : on garde les dernières valeurs
             pass
 
+    def cached_text(self, path: str) -> str | None:
+        """Contenu en cache d'une route (None si absente ou en erreur), sans requête."""
+        ent = self._cache.get(path)
+        return ent["text"] if ent and ent.get("status") == 200 else None
+
     async def graphql_repos(self, names: list[str]) -> dict[str, dict[str, Any]]:
         """État de nombreux dépôts en peu de requêtes (GraphQL, jeton obligatoire).
 

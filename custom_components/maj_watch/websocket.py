@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import voluptuous as vol
@@ -11,7 +12,8 @@ from homeassistant.core import HomeAssistant
 
 from .const import DOMAIN
 from .github import is_allowed
-from .store import KEYS
+from .const import HISTORY_MAX, TREND_MAX, VERSION
+from .store import KEYS, build_export, import_data
 
 
 def _entry(hass: HomeAssistant) -> Any:
@@ -26,6 +28,9 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_kv_get)
     websocket_api.async_register_command(hass, ws_kv_set)
     websocket_api.async_register_command(hass, ws_repo_info)
+    websocket_api.async_register_command(hass, ws_insights)
+    websocket_api.async_register_command(hass, ws_export)
+    websocket_api.async_register_command(hass, ws_import)
 
 
 @websocket_api.require_admin
@@ -104,3 +109,60 @@ async def ws_repo_info(hass: HomeAssistant, connection: websocket_api.ActiveConn
         connection.send_error(msg["id"], "not_loaded", "MAJ Watch n'est pas chargée")
         return
     connection.send_result(msg["id"], entry.runtime_data.coordinator.repo_info())
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "maj_watch/insights", vol.Optional("months", default=12): vol.All(int, vol.Range(min=1, max=60))})
+@websocket_api.async_response
+async def ws_insights(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Historique long, tendances des dépôts et consommation du quota."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "MAJ Watch n'est pas chargée")
+        return
+    data = entry.runtime_data
+    hist = data.kv.get("history") or {"since": 0, "e": []}
+    limit = time.time() - msg["months"] * 30.5 * 86400
+    connection.send_result(
+        msg["id"],
+        {
+            "since": hist.get("since", 0),
+            "events": [e for e in hist.get("e", []) if e.get("t", 0) >= limit],
+            "trend": (data.kv.get("trend") or {}).get("s", {}),
+            "info": data.coordinator.repo_info(),
+            "quota": (data.kv.get("quota") or {}).get("s", []),
+            "now": int(time.time()),
+        },
+    )
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "maj_watch/export"})
+@websocket_api.async_response
+async def ws_export(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Exporte épingles, notes, historique et tendances."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "MAJ Watch n'est pas chargée")
+        return
+    connection.send_result(msg["id"], build_export(entry.runtime_data.kv, VERSION, time.time()))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {vol.Required("type"): "maj_watch/import", vol.Required("data"): dict, vol.Optional("mode", default="merge"): vol.In(("merge", "replace"))}
+)
+@websocket_api.async_response
+async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Importe un export (fusion par défaut, remplacement sur demande)."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "MAJ Watch n'est pas chargée")
+        return
+    try:
+        done = import_data(entry.runtime_data.kv, msg["data"], msg["mode"], HISTORY_MAX, TREND_MAX)
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_export", str(err))
+        return
+    await entry.runtime_data.kv.async_save()
+    connection.send_result(msg["id"], {"imported": done})

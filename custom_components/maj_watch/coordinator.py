@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -9,12 +10,13 @@ import time
 from datetime import datetime, timedelta
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from .const import DOMAIN, STALE_AFTER
+from .const import CONF_NOTIFY, DOMAIN, QUOTA_MAX, STALE_AFTER, TREND_MAX
 from .github import GitHubClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -91,6 +93,81 @@ class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             r["shared"] = bool(r["repo"]) and count[r["repo"].lower()] > 1
         return rows
 
+    def _record_quota(self, now: float) -> None:
+        if self.kv is None or self.client.remaining is None:
+            return
+        rec = self.kv.get("quota") or {"v": 1, "s": []}
+        rec["s"] = (rec.get("s", []) + [[int(now), self.client.remaining, self.client.limit or 0]])[-QUOTA_MAX:]
+        self.kv.set("quota", rec)
+
+    def _record_trend(self, now: float) -> None:
+        """Un relevé par semaine et par dépôt : [jour, jour du dernier commit, issues ouvertes, étoiles]."""
+        if self.kv is None:
+            return
+        rec = self.kv.get("trend") or {"v": 1, "s": {}}
+        today = int(now // 86400)
+        changed = False
+        for repo, i in self.repo_info()["data"].items():
+            if i.get("gone"):
+                continue
+            samples = rec["s"].setdefault(repo, [])
+            if samples and today - int(samples[-1][0]) < 7:
+                continue
+            c = _ts(i.get("commit") or i.get("pushed"))
+            samples.append([today, int(c // 86400) if c else 0, int(i.get("issues") or 0), int(i.get("stars") or 0)])
+            del samples[:-TREND_MAX]
+            changed = True
+        if changed:
+            self.kv.set("trend", rec)
+
+    def _notify_pinned(self) -> int:
+        """Notifie les nouveautés sur les éléments épinglés (la première observation sert de référence)."""
+        if self.kv is None or not self.config_entry.options.get(CONF_NOTIFY, True):
+            return 0
+        pins = ((self.kv.get("majpins") or {}).get("p")) or {}
+        seen: dict[str, str] = dict(self.kv.get("notified") or {})
+        info = {k.lower(): v for k, v in self.repo_info()["data"].items()}
+        sent = 0
+
+        def check(key: str, kind: str, sig: str, title: str, msg: str) -> None:
+            nonlocal sent
+            slot = f"{key}|{kind}"
+            prev = seen.get(slot)
+            seen[slot] = sig
+            if prev is None or prev == sig or not sig:
+                return
+            sent += 1
+            persistent_notification.async_create(self.hass, msg, title=title, notification_id="maj_watch_" + hashlib.md5(slot.encode()).hexdigest()[:12])
+            self.hass.bus.async_fire("maj_watch_pinned", {"key": key, "kind": kind, "message": msg})
+
+        for key in list(pins):
+            if key.startswith("repo:"):
+                full = key[5:]
+                i = info.get(full.lower()) or {}
+                check(key, "archived", "1" if i.get("archived") else "", f"{full} : dépôt archivé", f"Le dépôt épinglé {full} est maintenant archivé.")
+                check(key, "renamed", str(i.get("name")) if i.get("renamed") else "", f"{full} : dépôt renommé", f"Le dépôt épinglé {full} a été renommé en {i.get('name')}.")
+                try:
+                    rels = json.loads(self.client.cached_text(f"repos/{full}/releases?per_page=30") or "[]")
+                except ValueError:
+                    rels = []
+                rels = [r for r in rels if not r.get("draft")]
+                rels.sort(key=lambda r: _ts(r.get("published_at") or r.get("created_at")), reverse=True)
+                top = rels[0] if rels else None
+                sig = str(top.get("tag_name")) if top and top.get("prerelease") else ""
+                check(key, "pre", sig, f"{full} : nouvelle pré-version", f"Nouvelle pré-version {sig} pour {full}.")
+            elif key.startswith("upd:"):
+                st = self.hass.states.get(key[4:])
+                if st is None:
+                    continue
+                latest = str(st.attributes.get("latest_version") or "")
+                name = str(st.attributes.get("title") or st.attributes.get("friendly_name") or key[4:])
+                check(key, "update", latest if st.state == "on" else "", f"{name} : mise à jour disponible", f"{name} : {st.attributes.get('installed_version')} → {latest}.")
+        # les épingles retirées n'ont plus à être suivies
+        live = {f"{k}|" for k in pins}
+        seen = {s: v for s, v in seen.items() if f"{s.split('|')[0]}|" in live}
+        self.kv.set("notified", seen)
+        return sent
+
     async def _async_update_data(self) -> dict[str, Any]:
         client = self.client
         await client.async_probe()
@@ -146,6 +223,10 @@ class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     paused = True
                     break
                 forks += int(res["status"] == 200)
+        self._record_quota(now)
+        if info_n:
+            self._record_trend(now)
+        notified = self._notify_pinned()
         _LOGGER.debug("Collecte : %s dépôts, %s inactifs, %s forks, pause=%s", warmed, len(stale), forks, paused)
         return {
             "repos": len(repos),
@@ -165,6 +246,7 @@ class MajWatchCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "archived": info_n["archived"],
             "renamed": info_n["renamed"],
             "gone": info_n["gone"],
+            "notified": notified,
             "paused": paused,
             "last_run": datetime.now().astimezone().isoformat(timespec="seconds"),
         }

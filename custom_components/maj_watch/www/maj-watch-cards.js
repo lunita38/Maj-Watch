@@ -163,7 +163,7 @@ G.up = async () => {
   try { await G.pp; } catch (e) { }
   return !!G.srv;
 };
-const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins'];
+const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins', 'majnotes'];
 window.__majKV = {
   ws: async (hass, msg) => {
     const t = msg.type, key = msg.key;
@@ -192,7 +192,7 @@ const P = window.__majPins = {
     if (P.ld || P.lp) return;
     const h = P.hass(); if (!h) return;
     P.lp = true;
-    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); } catch (e) { }
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); } catch (e) { }
     P.lp = false;
   },
   toggle: k => {
@@ -205,6 +205,61 @@ const P = window.__majPins = {
 window.__majPinBtn = (key, mode) => {
   const on = P.has(key), att = mode === 'maj' ? 'data-maj="pin" data-mid="' + window.__majE(key) + '"' : 'data-act="pin" data-k="' + window.__majE(key) + '"';
   return '<span ' + att + ' title="' + (on ? 'Désépingler' : 'Épingler en haut de la liste') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;width:20px;height:18px;border-radius:9px;color:' + (on ? 'var(--primary-color)' : 'var(--secondary-text-color)') + ';background:' + (on ? 'color-mix(in srgb, var(--primary-color) 16%, transparent)' : 'transparent') + '"><ha-icon icon="' + (on ? 'mdi:pin' : 'mdi:pin-outline') + '" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon></span>';
+};
+
+const N = window.__majUN = {
+  s: {}, subs: new Set(), ld: false,
+  hass: () => P.hass(),
+  fire: () => { N.subs.forEach(el => { try { if (el.isConnected) el._render(); } catch (e) { } }); P.fire(); },
+  load: async () => {
+    if (N.ld || N.lp) return;
+    const h = P.hass(); if (!h) return;
+    N.lp = true;
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majnotes' }); N.s = (r && r.value && r.value.n) || {}; N.ld = true; N.fire(); } catch (e) { }
+    N.lp = false;
+  },
+  get: k => (N.s[k] && N.s[k].t) || '',
+  save: (k, t) => {
+    t = String(t || '').trim().slice(0, 500);
+    if (t) N.s[k] = { t: t, at: Math.floor(Date.now() / 1000) }; else delete N.s[k];
+    N.fire();
+    const h = P.hass();
+    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majnotes', value: { v: 1, n: N.s } }).catch(() => { });
+  },
+  edit: k => {
+    const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
+    const w = document.createElement('div'); w.id = 'maj-note-dlg';
+    w.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px';
+    const b = document.createElement('div');
+    b.style.cssText = 'width:100%;max-width:420px;box-sizing:border-box;padding:14px;border-radius:14px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#000);box-shadow:0 8px 30px rgba(0,0,0,.4)';
+    const bt = 'cursor:pointer;touch-action:manipulation;padding:7px 14px;border-radius:14px;font-size:12.5px;font-weight:800;border:0;';
+    b.innerHTML = '<div style="font-size:13px;font-weight:800;margin-bottom:8px">Note sur ' + window.__majE(k.replace(/^(upd|repo):/, '')) + '</div><textarea rows="4" maxlength="500" style="width:100%;box-sizing:border-box;font-size:13px;border-radius:8px;border:1px solid var(--divider-color);padding:8px;background:var(--card-background-color);color:var(--primary-text-color)"></textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button data-n="x" style="' + bt + 'background:transparent;color:var(--secondary-text-color)">Annuler</button>' + (N.get(k) ? '<button data-n="d" style="' + bt + 'background:hsl(6,85%,56%);color:#fff">Supprimer</button>' : '') + '<button data-n="s" style="' + bt + 'background:var(--primary-color);color:#fff">Enregistrer</button></div>';
+    const ta = b.querySelector('textarea'); ta.value = N.get(k);
+    b.addEventListener('click', ev => {
+      const t = ev.target.closest && ev.target.closest('[data-n]'); if (!t) return;
+      const a = t.getAttribute('data-n');
+      if (a === 's') N.save(k, ta.value); else if (a === 'd') N.save(k, '');
+      w.remove();
+    });
+    w.addEventListener('click', ev => { if (ev.target === w) w.remove(); });
+    w.appendChild(b); document.body.appendChild(w);
+    setTimeout(() => { try { ta.focus(); } catch (e) { } }, 50);
+  }
+};
+window.__majNoteBtn = (key, mode) => {
+  const on = !!N.get(key), att = mode === 'maj' ? 'data-maj="note" data-mid="' + window.__majE(key) + '"' : 'data-act="note" data-k="' + window.__majE(key) + '"';
+  return '<span ' + att + ' title="' + (on ? 'Modifier la note' : 'Ajouter une note') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;width:20px;height:18px;border-radius:9px;color:' + (on ? 'var(--primary-color)' : 'var(--secondary-text-color)') + ';background:' + (on ? 'color-mix(in srgb, var(--primary-color) 16%, transparent)' : 'transparent') + '"><ha-icon icon="mdi:note-text" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon></span>';
+};
+window.__majNoteHtml = key => {
+  const t = N.get(key); if (!t) return '';
+  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;padding:3px 8px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11.5px;line-height:1.35;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + window.__majE(t) + '</div>';
+};
+window.__majNoteFor = (id, url) => {
+  if (N.get('upd:' + id)) return N.get('upd:' + id);
+  const m = /github[.]com[/]([^/\s]+)[/]([^/#?\s]+)/i.exec(String(url || ''));
+  if (!m) return '';
+  const full = (m[1] + '/' + m[2].replace(/[.]git$/, '')).toLowerCase(), k = Object.keys(N.s).filter(x => x.indexOf('repo:') === 0 && x.slice(5).toLowerCase() === full)[0];
+  return k ? N.get(k) : '';
 };
 const I = window.__majInfo = {
   m: {}, t: 0,
@@ -546,6 +601,8 @@ const build = (variables, hass) => {
       if (ch) ch.style.transform = d.open ? 'rotate(180deg)' : 'none';
     } else if (a === 'pin') {
       window.__majPins.toggle(id);
+    } else if (a === 'note') {
+      window.__majUN.edit(id);
     } else if (a === 'chk') {
       if (SEL[id]) delete SEL[id]; else SEL[id] = true;
       majRefresh();
@@ -792,12 +849,12 @@ const build = (variables, hass) => {
     const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
     const an = anOf(s), pre = isPre(s), sc = SCHE[id];
     const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
-    const pills = [window.__majPinBtn('upd:' + id, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [window.__majPinBtn('upd:' + id, 'maj') + window.__majNoteBtn('upd:' + id, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
     const chk = prog ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
-    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span></summary>`;
+    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + window.__majNoteHtml('upd:' + id) + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span></summary>`;
     const feat = Number(a.supported_features || 0);
     const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
     const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
@@ -1233,7 +1290,7 @@ class MajPreCard extends HTMLElement {
       if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
       const canInst = (it.feat & 2) && !it.prog;
       const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majNoteHtml('repo:' + it.full) + '</div>';
       body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
@@ -1255,6 +1312,7 @@ class MajPreCard extends HTMLElement {
     const a = t.getAttribute('data-act'), id = t.getAttribute('data-id'), k = t.getAttribute('data-k'), h = this._hass;
     const it = id ? this._items().filter(x => x.id === id)[0] : null;
     if (a === 'pin') { window.__majPins.toggle(k); return; }
+    if (a === 'note') { window.__majUN.edit(k); return; }
     if (a === 'tog') {
       const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
       if (!b) return;
@@ -1496,7 +1554,7 @@ class MajForkCard extends HTMLElement {
     items.forEach((it, i) => {
       const op = !!this._open[it.full], months = Math.floor((now - it.at) / 2629800000), ac = months >= 12 ? MF_RED : MF_AMB, rel = it.alts.length || it.forks.length;
       const rc = rel ? MF_TEAL : MF_GRY;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + window.__majNoteHtml('repo:' + it.full) + '</div>';
       let det = '';
       if (it.alts.length) det += lab('Dans le marketplace') + it.alts.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">mis à jour ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.inst ? ' · déjà installé' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
       if (it.forks.length) {
@@ -1518,6 +1576,7 @@ class MajForkCard extends HTMLElement {
     if (!t) return;
     const a = t.getAttribute('data-act'), v = t.getAttribute('data-v'), k = t.getAttribute('data-k');
     if (a === 'pin') { window.__majPins.toggle(k); return; }
+    if (a === 'note') { window.__majUN.edit(k); return; }
     if (a === 'tog') { this._open[k] = !this._open[k]; this._render(); }
     else if (a === 'pf' || a === 'ps') {
       if (a === 'pf') this._f = v; else this._s = v;
@@ -1919,7 +1978,7 @@ class MajHistoCard extends HTMLElement {
       const nn = this._notes[x.k];
       body += '<div style="position:relative;padding-left:26px;border-bottom:1px solid var(--divider-color)' + (x.dock ? ';background:color-mix(in srgb, ' + DK + ' 8%, transparent);border-radius:0 8px 8px 0' : (x.app ? ';background:color-mix(in srgb, ' + AP + ' 7%, transparent);border-radius:0 8px 8px 0' : '')) + '">' + seg(idx, false) + dot(kc, '19px', true)
         + '<div data-act="tog" data-k="' + e(x.k) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + pic
-        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (window.__majPinned(x.id, x.url) ? '<span title="Élément épinglé" style="display:inline-flex;vertical-align:middle;margin-right:4px;color:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon></span>' : '') + e(x.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? 'Conteneur Docker' : (x.app ? 'App' : '')) + (x.dock || x.app ? (mode ? ' · ' : '') : '') + mode + '</div>' + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (window.__majPinned(x.id, x.url) ? '<span title="Élément épinglé" style="display:inline-flex;vertical-align:middle;margin-right:4px;color:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon></span>' : '') + e(x.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? 'Conteneur Docker' : (x.app ? 'App' : '')) + (x.dock || x.app ? (mode ? ' · ' : '') : '') + mode + '</div>' + (window.__majNoteFor(x.id, x.url) ? '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(window.__majNoteFor(x.id, x.url)) + '</div>' : '') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
         + '<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div style="font-size:15px;font-weight:800;line-height:1.1;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + time + '</div><div style="font-size:10px;color:var(--secondary-text-color);white-space:nowrap">' + ago(Date.now() - x.t) + '</div><span style="padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span></div>'
         + '<span class="mh-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (open ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
         + '<div data-body="' + e(x.k) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px 38px">'
@@ -2139,6 +2198,173 @@ if (!customElements.get('maj-deprec-card')) customElements.define('maj-deprec-ca
 
 window.customCards = window.customCards || [];
 window.customCards.push({ type: 'maj-deprec-card', name: 'Dépréciations', description: 'Éléments dépréciés, échéance de suppression et correctif nécessaire' });
+
+}
+
+/* ===== trends ===== */
+{
+const MT = { BLU: 'hsl(205, 85%, 55%)', PUR: 'hsl(280, 60%, 58%)', AMB: 'hsl(38, 95%, 50%)', GRN: 'hsl(135, 55%, 42%)', RED: 'hsl(6, 85%, 56%)', GRY: 'hsl(220, 10%, 55%)', TEAL: 'hsl(188, 70%, 42%)' };
+const mtMix = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+class MajTrendsCard extends HTMLElement {
+  setConfig(c) {
+    this._c = Object.assign({}, c || {});
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._d = this._d || null;
+    this._t = 0;
+    this._render();
+  }
+  getCardSize() { return 6; }
+  getGridOptions() { return { columns: 'full', min_columns: 6 }; }
+  static getStubConfig() { return {}; }
+  set hass(h) {
+    this._hass = h;
+    if (Date.now() - (this._t || 0) > 600000) { this._t = Date.now(); this._load(); }
+  }
+  connectedCallback() { if (this._hass && Date.now() - (this._t || 0) > 600000) { this._t = Date.now(); this._load(); } }
+  async _load() {
+    const h = this._hass, G = window.__majGH;
+    try {
+      if (!G || !(await G.up())) { this._d = { off: true }; this._render(); return; }
+      const m = Math.max(1, Math.min(60, Number(this._c.months) || 12));
+      this._d = await h.callWS({ type: 'maj_watch/insights', months: m });
+    } catch (e) { this._d = { err: String((e && e.message) || e) }; }
+    this._render();
+  }
+  _flash(ok, text) {
+    this._msg = { ok: ok, text: text };
+    this._render();
+    clearTimeout(this._mt);
+    this._mt = setTimeout(() => { this._msg = null; this._render(); }, 12000);
+  }
+  _esc(x) { return window.__majE(x); }
+  _ic(i, s, c) { return '<span style="display:inline-flex;flex:none;align-items:center;justify-content:center;width:' + s + 'px;height:' + s + 'px;line-height:0' + (c ? ';color:' + c : '') + '"><ha-icon icon="' + i + '" style="display:flex;--mdc-icon-size:' + s + 'px;width:' + s + 'px;height:' + s + 'px"></ha-icon></span>'; }
+  _circ(c, i, s) { return '<span style="width:' + s + 'px;height:' + s + 'px;border-radius:' + s / 2 + 'px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c + ' 20%, transparent);color:' + mtMix(c) + '">' + this._ic(i, Math.round(s * 0.58)) + '</span>'; }
+  _lab(t) { return '<div style="margin:12px 0 4px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + this._esc(t) + '</div>'; }
+  _pill(t, c) { return '<span style="display:inline-flex;align-items:center;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mtMix(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + this._esc(t) + '</span>'; }
+  _btn(act, t, icon, c, extra) { return '<span data-act="' + act + '" ' + (extra || '') + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:5px;padding:5px 11px;border-radius:14px;font-size:11.5px;font-weight:800;color:#fff;background:' + c + '">' + this._ic(icon, 14) + this._esc(t) + '</span>'; }
+  _dur(d) { return d < 1 ? 'aujourd’hui' : d < 60 ? d + ' j' : d < 730 ? Math.round(d / 30.5) + ' mois' : Math.round(d / 365) + ' ans'; }
+  _history(d) {
+    const ev = d.events || [], top = Math.max(3, Math.min(20, Number(this._c.top) || 5)), months = Math.max(1, Math.min(60, Number(this._c.months) || 12));
+    const since = d.since ? new Date(d.since * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+    let h = this._lab('Mises à jour installées (' + months + ' mois)');
+    if (!ev.length) return h + '<div style="font-size:12px;color:var(--secondary-text-color)">Aucune mise à jour enregistrée pour l’instant' + (since ? ' (relevé depuis le ' + since + ')' : '') + '.</div>';
+    const now = new Date(d.now * 1000), by = {}, cnt = {};
+    ev.forEach(e => { const t = new Date(e.t * 1000), k = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); by[k] = (by[k] || 0) + 1; (cnt[e.id] = cnt[e.id] || { n: 0, name: e.n, last: 0, first: e.t }).n++; cnt[e.id].last = Math.max(cnt[e.id].last, e.t); cnt[e.id].first = Math.min(cnt[e.id].first, e.t); });
+    const keys = []; for (let i = Math.min(months, 12) - 1; i >= 0; i--) { const t = new Date(now.getFullYear(), now.getMonth() - i, 1); keys.push(t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0')); }
+    const mx = Math.max.apply(null, keys.map(k => by[k] || 0).concat([1]));
+    h += '<div style="display:flex;align-items:flex-end;gap:3px;height:56px;margin:2px 0 2px">' + keys.map(k => '<div title="' + this._esc(k + ' : ' + (by[k] || 0)) + '" style="flex:1;min-width:0;height:' + Math.max(2, Math.round(((by[k] || 0) / mx) * 52)) + 'px;border-radius:3px 3px 0 0;background:' + (by[k] ? MT.BLU : 'color-mix(in srgb, var(--primary-text-color) 12%, transparent)') + '"></div>').join('') + '</div>';
+    h += '<div style="display:flex;gap:3px">' + keys.map(k => '<div style="flex:1;min-width:0;text-align:center;font-size:9px;color:var(--secondary-text-color)">' + k.slice(5) + '</div>').join('') + '</div>';
+    h += '<div style="margin-top:6px;font-size:12px;color:var(--secondary-text-color)"><b style="color:var(--primary-text-color)">' + ev.length + '</b> mise' + (ev.length > 1 ? 's' : '') + ' à jour sur <b style="color:var(--primary-text-color)">' + Object.keys(cnt).length + '</b> élément' + (Object.keys(cnt).length > 1 ? 's' : '') + (since ? ' · relevé depuis le ' + this._esc(since) : '') + '</div>';
+    const rows = Object.keys(cnt).map(k => cnt[k]).sort((a, b) => b.n - a.n || b.last - a.last).slice(0, top);
+    h += this._lab('Les plus mis à jour');
+    h += rows.map(r => { const span = Math.max(1, (r.last - r.first) / 86400), every = r.n > 1 ? Math.round(span / (r.n - 1)) : 0; return '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--divider-color)"><div style="min-width:0;flex:1;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + this._esc(r.name) + '</div>' + this._pill(r.n + '×', MT.BLU) + (every ? this._pill('tous les ~' + every + ' j', MT.GRY) : '') + this._pill('dernière il y a ' + this._dur(Math.round((d.now - r.last) / 86400)), MT.GRY) + '</div>'; }).join('');
+    return h;
+  }
+  _trend(d) {
+    const T = d.trend || {}, nowD = Math.floor(d.now / 86400), top = Math.max(3, Math.min(20, Number(this._c.top) || 5)), slow = [], back = [];
+    let ready = 0;
+    Object.keys(T).forEach(repo => {
+      const s = (T[repo] || []).slice().sort((a, b) => a[0] - b[0]);
+      if (s.length < 2) return;
+      const last = s[s.length - 1];
+      let ref = null; s.forEach(x => { if (x[0] <= nowD - 56) ref = x; });
+      if (!ref || !last[1] || !ref[1]) return;
+      ready++;
+      const ageNow = nowD - last[1], ageRef = ref[0] - ref[1];
+      if (ageNow >= 90 && ageRef < 45) slow.push({ repo: repo, age: ageNow, was: ageRef });
+      else if (ageRef >= 120 && last[1] > ref[1] + 14) back.push({ repo: repo, age: ageNow, was: ageRef });
+    });
+    let h = this._lab('Tendances des dépôts');
+    const first = Object.keys(T).reduce((m, k) => Math.min(m, ((T[k] || [])[0] || [nowD])[0]), nowD);
+    if (!ready) return h + '<div style="font-size:12px;color:var(--secondary-text-color)">Les tendances demandent au moins 8 semaines de relevés' + (Object.keys(T).length ? ' (premier relevé il y a ' + (nowD - first) + ' j)' : ' et un jeton GitHub (relevés GraphQL)') + '.</div>';
+    const list = (arr, c, ic, t) => arr.length ? '<div style="margin-top:6px;display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:' + mtMix(c) + '">' + this._ic(ic, 15, mtMix(c)) + this._esc(t) + ' (' + arr.length + ')</div>' + arr.sort((a, b) => b.age - a.age).slice(0, top).map(r => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0 3px 21px"><div style="min-width:0;flex:1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + this._esc(r.repo) + '</div>' + this._pill('dernier commit : ' + this._dur(r.age), c) + '</div>').join('') : '';
+    h += list(slow, MT.AMB, 'mdi:trending-down', 'Ralentissent (actifs puis plus de commit depuis 3 mois)') + list(back, MT.GRN, 'mdi:trending-up', 'Reprennent (inactifs puis nouveaux commits)');
+    if (!slow.length && !back.length) h += '<div style="font-size:12px;color:var(--secondary-text-color)">Aucun changement notable sur ' + ready + ' dépôt' + (ready > 1 ? 's' : '') + ' suivis.</div>';
+    return h;
+  }
+  _quota(d) {
+    const q = (d.quota || []).slice(-96);
+    let h = this._lab('Consommation GitHub');
+    if (q.length < 2) return h + '<div style="font-size:12px;color:var(--secondary-text-color)">Pas encore assez de relevés.</div>';
+    const lim = Math.max.apply(null, q.map(x => x[2] || 0).concat([1])), w = 300, hh = 44;
+    const pts = q.map((x, i) => (i / (q.length - 1) * w).toFixed(1) + ',' + (hh - (x[1] / lim) * hh).toFixed(1)).join(' ');
+    const lo = Math.min.apply(null, q.map(x => x[1]));
+    h += '<svg viewBox="0 0 ' + w + ' ' + hh + '" preserveAspectRatio="none" style="width:100%;height:44px;display:block"><polyline points="' + pts + '" fill="none" stroke="' + MT.TEAL + '" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
+    h += '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--secondary-text-color)"><span>Minimum : ' + lo + '</span><span>Actuel : ' + q[q.length - 1][1] + ' / ' + lim + '</span></div>';
+    return h;
+  }
+  _data() {
+    const P = window.__majPins || { s: {} }, N = window.__majUN || { s: {} };
+    return this._lab('Données') + '<div style="font-size:12px;color:var(--secondary-text-color);margin-bottom:6px">' + Object.keys(P.s).length + ' épingle' + (Object.keys(P.s).length > 1 ? 's' : '') + ' · ' + Object.keys(N.s).length + ' note' + (Object.keys(N.s).length > 1 ? 's' : '') + '. L’export contient aussi l’historique et les tendances.</div>'
+      + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + this._btn('exp', 'Exporter', 'mdi:file-export', MT.BLU) + this._btn('imp', 'Importer', 'mdi:file-import', MT.TEAL) + '</div>'
+      + (this._imp ? '<div style="margin-top:8px;padding:8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:11.5px;margin-bottom:6px">Choisis un fichier d’export ou colle son contenu :</div><input data-f="file" type="file" accept=".json,application/json" style="max-width:100%;font-size:11.5px"><textarea data-f="txt" rows="3" placeholder="Contenu JSON" style="width:100%;box-sizing:border-box;margin-top:6px;font-size:11px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)"></textarea><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + this._btn('impgo', 'Fusionner', 'mdi:file-import', MT.GRN, 'data-m="merge"') + this._btn('impgo', 'Remplacer', 'mdi:file-import', MT.RED, 'data-m="replace"') + '</div></div>' : '');
+  }
+  _render() {
+    if (!this._root) return;
+    const c = this._c || {}, d = this._d, e = this._esc.bind(this);
+    window.__majPins && window.__majPins.subs.add(this);
+    let body = '';
+    if (!d) body = '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Chargement…</div>';
+    else if (d.off) body = '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Cette carte demande l’intégration MAJ Watch chargée (historique, tendances et export sont stockés côté serveur).</div>';
+    else if (d.err) body = '<div style="margin-top:8px;font-size:12px;color:' + MT.RED + '">Erreur : ' + e(d.err) + '</div>';
+    else body = (c.show_history !== false ? this._history(d) : '') + (c.show_trends !== false ? this._trend(d) : '') + (c.show_quota !== false ? this._quota(d) : '');
+    const sub = d && d.events ? d.events.length + ' mise' + (d.events.length > 1 ? 's' : '') + ' à jour enregistrée' + (d.events.length > 1 ? 's' : '') : '';
+    this._root.innerHTML = '<div style="border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)">'
+      + '<div style="display:flex;align-items:center;gap:10px">' + this._circ(MT.TEAL, 'mdi:chart-line', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + e(c.title || 'Tendances et données') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + e(sub || 'Historique long, tendances, export') + '</div></div>' + this._btn('rl', '', 'mdi:refresh', MT.GRY) + '</div>'
+      + body + (c.show_data !== false ? this._data() : '')
+      + (this._msg ? '<div style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;background:color-mix(in srgb, ' + (this._msg.ok ? MT.GRN : MT.RED) + ' 14%, transparent)">' + e(this._msg.text) + '</div>' : '') + '</div>';
+  }
+  async _export() {
+    try {
+      const r = await this._hass.callWS({ type: 'maj_watch/export' }), txt = JSON.stringify(r, null, 1);
+      let how = '';
+      try { await navigator.clipboard.writeText(txt); how = 'copié dans le presse-papiers'; } catch (er) { }
+      try {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
+        a.download = 'maj-watch-export-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a); a.click(); a.remove();
+        how = how ? how + ' et téléchargé' : 'téléchargé';
+      } catch (er) { }
+      this._flash(!!how, how ? 'Export ' + how + ' (' + Math.round(txt.length / 1024) + ' Ko).' : 'Export impossible depuis ce navigateur.');
+    } catch (er) { this._flash(false, 'Échec de l’export : ' + String((er && er.message) || er)); }
+  }
+  async _import(mode) {
+    const root = this._root, f = root.querySelector('[data-f="file"]'), ta = root.querySelector('[data-f="txt"]');
+    let txt = ta && ta.value.trim();
+    try {
+      if (!txt && f && f.files && f.files[0]) txt = await f.files[0].text();
+      if (!txt) { this._flash(false, 'Aucun fichier ni contenu à importer.'); return; }
+      const data = JSON.parse(txt);
+      if (mode === 'replace' && !window.confirm('Remplacer les épingles, notes, historique et tendances actuels par ceux du fichier ?')) return;
+      const r = await this._hass.callWS({ type: 'maj_watch/import', data: data, mode: mode });
+      this._imp = false; this._t = 0;
+      if (window.__majPins) { window.__majPins.ld = false; window.__majPins.load(); }
+      if (window.__majUN) { window.__majUN.ld = false; window.__majUN.load(); }
+      this._flash(true, 'Import terminé (' + (mode === 'replace' ? 'remplacement' : 'fusion') + ') : ' + ((r && r.imported) || []).join(', ') + '.');
+      this._load();
+    } catch (er) { this._flash(false, 'Échec de l’import : ' + String((er && er.message) || er)); }
+  }
+  _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act');
+    if (a === 'exp') this._export();
+    else if (a === 'imp') { this._imp = !this._imp; this._render(); }
+    else if (a === 'impgo') this._import(t.getAttribute('data-m'));
+    else if (a === 'rl') { this._t = Date.now(); this._load(); }
+  }
+}
+if (!customElements.get('maj-trends-card')) customElements.define('maj-trends-card', MajTrendsCard);
+
+(() => {
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "months", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "mois"}}, "default": 12}, {"name": "top", "selector": {"number": {"min": 3, "max": 20, "mode": "box", "unit_of_measurement": "éléments"}}, "default": 5}, {"name": "show_history", "selector": {"boolean": {}}, "default": true}, {"name": "show_trends", "selector": {"boolean": {}}, "default": true}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_data", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "months": "Période de l’historique", "top": "Éléments par liste", "show_history": "Afficher l’historique long", "show_trends": "Afficher les tendances des dépôts", "show_quota": "Afficher la consommation GitHub", "show_data": "Afficher export / import"}, hlp = {"months": "Les mises à jour sont relevées depuis l’installation de la version 1.4.0", "show_data": "Boutons d’export et d’import des épingles, notes, historique et tendances"};
+  if (!customElements.get('maj-trends-card-editor')) customElements.define('maj-trends-card-editor', window.__majEditor(sch, lab, hlp));
+  MajTrendsCard.getConfigElement = () => document.createElement('maj-trends-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-trends-card', name: 'Tendances et données', description: 'Historique long des mises à jour, tendances des dépôts, quota GitHub, export et import des données' });
 
 }
 

@@ -4,19 +4,35 @@
       "user": {
         "title": "MAJ Watch",
         "description": "Server-side GitHub collection for the MAJ view. The token is optional but recommended: it raises the limit from 60 to 5,000 requests per hour (read-only, no scopes).",
-        "data": { "token": "GitHub token (optional)", "interval": "Collection interval" }
+        "data": {
+          "token": "GitHub token (optional)",
+          "interval": "Collection interval",
+          "notify": "Notify for pinned items"
+        }
       }
     },
-    "error": { "invalid_auth": "Token rejected by GitHub", "cannot_connect": "Cannot reach GitHub" },
-    "abort": { "already_configured": "MAJ Watch is already configured" }
+    "error": {
+      "invalid_auth": "Token rejected by GitHub",
+      "cannot_connect": "Cannot reach GitHub"
+    },
+    "abort": {
+      "already_configured": "MAJ Watch is already configured"
+    }
   },
   "options": {
     "step": {
       "init": {
         "title": "MAJ Watch",
-        "data": { "token": "GitHub token (optional)", "interval": "Collection interval" }
+        "data": {
+          "token": "GitHub token (optional)",
+          "interval": "Collection interval",
+          "notify": "Notify for pinned items"
+        }
       }
     },
-    "error": { "invalid_auth": "Token rejected by GitHub", "cannot_connect": "Cannot reach GitHub" }
+    "error": {
+      "invalid_auth": "Token rejected by GitHub",
+      "cannot_connect": "Cannot reach GitHub"
+    }
   }
 }

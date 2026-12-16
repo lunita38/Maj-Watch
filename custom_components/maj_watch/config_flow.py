@@ -10,6 +10,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult, OptionsFl
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -18,13 +19,14 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
-from .const import CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN
+from .const import CONF_INTERVAL, CONF_NOTIFY, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN
 
 
-def _schema(token: str = "", interval: int = DEFAULT_INTERVAL) -> vol.Schema:
+def _schema(token: str = "", interval: int = DEFAULT_INTERVAL, notify: bool = True) -> vol.Schema:
     return vol.Schema(
         {
             vol.Optional(CONF_TOKEN, default=token): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+            vol.Required(CONF_NOTIFY, default=notify): BooleanSelector(),
             vol.Required(CONF_INTERVAL, default=interval): NumberSelector(
                 NumberSelectorConfig(min=10, max=240, step=5, unit_of_measurement="min", mode=NumberSelectorMode.BOX)
             ),
@@ -64,7 +66,7 @@ class MajWatchConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title="MAJ Watch",
                     data={CONF_TOKEN: token},
-                    options={CONF_TOKEN: token, CONF_INTERVAL: int(user_input[CONF_INTERVAL])},
+                    options={CONF_TOKEN: token, CONF_INTERVAL: int(user_input[CONF_INTERVAL]), CONF_NOTIFY: bool(user_input[CONF_NOTIFY])},
                 )
             errors["base"] = err
         return self.async_show_form(step_id="user", data_schema=_schema(), errors=errors)
@@ -85,8 +87,10 @@ class MajWatchOptionsFlow(OptionsFlow):
             token = (user_input.get(CONF_TOKEN) or "").strip()
             err = await _check_token(self.hass, token)
             if err is None:
-                return self.async_create_entry(data={CONF_TOKEN: token, CONF_INTERVAL: int(user_input[CONF_INTERVAL])})
+                return self.async_create_entry(data={CONF_TOKEN: token, CONF_INTERVAL: int(user_input[CONF_INTERVAL]), CONF_NOTIFY: bool(user_input[CONF_NOTIFY])})
             errors["base"] = err
         token = entry.options.get(CONF_TOKEN, entry.data.get(CONF_TOKEN, "")) or ""
         interval = int(entry.options.get(CONF_INTERVAL, DEFAULT_INTERVAL))
-        return self.async_show_form(step_id="init", data_schema=_schema(token, interval), errors=errors)
+        return self.async_show_form(
+            step_id="init", data_schema=_schema(token, interval, bool(entry.options.get(CONF_NOTIFY, True))), errors=errors
+        )
