@@ -4,6 +4,8 @@
 /* ===== commun ===== */
 {
 
+window.__majCfgGet = tag => { try { return JSON.parse(localStorage.getItem('majcfg_' + tag) || 'null') || {}; } catch (e) { return {}; } };
+window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, JSON.stringify(c || {})); } catch (e) { } };
 window.__majE = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 window.__majEditor = (schema, labels, help) => class extends HTMLElement {
   setConfig(c) { this._c = c || {}; this._r(); }
@@ -896,14 +898,16 @@ const PU_SRT = {
   gap: (a, b) => puGap(b) - puGap(a)
 };
 class MajPreCard extends HTMLElement {
+  _thr() { PU_OLD = (Number(this._c.old_months) || 6) * 30.5 * 864e5; PU_REC = (Number(this._c.recent_days) || 7) * 864e5; }
   _view(all) {
+    this._thr();
     if (this._f === undefined) { let v = null; try { v = JSON.parse(localStorage.getItem('majp_view') || 'null'); } catch (er) { } this._f = v && PU_FLT[v.f] ? v.f : (PU_FLT[this._c.default_filter] ? this._c.default_filter : 'all'); this._s = v && PU_SRT[v.s] ? v.s : (PU_SRT[this._c.default_sort] ? this._c.default_sort : 'rec'); }
     const now = Date.now(), f = PU_FLT[this._f] || PU_FLT.all;
     return all.filter(x => f(x, now)).sort(PU_SRT[this._s] || PU_SRT.rec);
   }
   setConfig(c) {
-    this._c = Object.assign({}, c || {});
-    if (!this._bg) { PU_OLD = (Number(this._c.old_months) || 6) * 30.5 * 864e5; PU_REC = (Number(this._c.recent_days) || 7) * 864e5; }
+    this._c = Object.assign({}, this._bg ? window.__majCfgGet('maj-prerelease-card') : (c || {}));
+    if (!this._bg) window.__majCfgSet('maj-prerelease-card', this._c);
     this._open = this._open || {};
     if (!this._bg) (window.__majLive = window.__majLive || {})['maj-prerelease-card'] = this;
     this._st = this._st || { v: 1, repos: {}, notes: {} };
@@ -1091,6 +1095,7 @@ class MajPreCard extends HTMLElement {
     this._mt = setTimeout(() => { this._msg = null; this._render(); }, 20000);
   }
   _render() {
+    this._thr();
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1209,9 +1214,10 @@ const MF_SRT = {
 };
 const mfAge = ms => { const m = Math.floor(ms / 2629800000); return m >= 24 ? Math.floor(m / 12) + ' ans' : m + ' mois'; };
 class MajForkCard extends HTMLElement {
+  _thr() { MF_6M = (Number(this._c.inactive_months) || 6) * 30.5 * 864e5; MF_MIN = Number(this._c.min_commits) || 3; }
   setConfig(c) {
-    this._c = Object.assign({}, c || {});
-    if (!this._bg) { MF_6M = (Number(this._c.inactive_months) || 6) * 30.5 * 864e5; MF_MIN = Number(this._c.min_commits) || 3; }
+    this._c = Object.assign({}, this._bg ? window.__majCfgGet('maj-fork-card') : (c || {}));
+    if (!this._bg) window.__majCfgSet('maj-fork-card', this._c);
     this._open = this._open || {};
     if (!this._bg) (window.__majLive = window.__majLive || {})['maj-fork-card'] = this;
     this._st = this._st || { v: 1, repos: {} };
@@ -1270,6 +1276,7 @@ class MajForkCard extends HTMLElement {
     if (this._rows) { const fo = this._force; this._force = false; this._forks(fo); }
   }
   _build() {
+    this._thr();
     const rows = this._rows || [], now = Date.now();
     const ts = r => Date.parse(r.last_updated || '') || 0;
     const dom = {}, fil = {};
@@ -1285,7 +1292,7 @@ class MajForkCard extends HTMLElement {
       }));
       const alts = Object.keys(alt).map(x => alt[x]).sort((a, b) => b.at - a.at);
       const s = this._st.repos[r.full_name];
-      const fa = (s && s.forks) || [], forks = fa.filter(x => x.ahead >= MF_MIN), pend = fa.slice(0, 3).filter(x => x.ahead === undefined).length;
+      const fa = ((s && s.forks) || []).filter(x => now - x.at <= MF_6M), forks = fa.filter(x => x.ahead >= MF_MIN), pend = fa.slice(0, 3).filter(x => x.ahead === undefined).length;
       const last = Math.max(alts.length ? alts[0].at : 0, forks.length ? forks[0].at : 0);
       return { full: r.full_name, name: r.name || r.full_name, cat: r.category, at: t, stars: r.stars || 0, alts: alts, forks: forks, pend: pend, last: last, ok: !!s };
     });
@@ -1309,7 +1316,7 @@ class MajForkCard extends HTMLElement {
       const it = todo[q];
       try {
         const j = await this._gh('repos/' + it.full + '/forks?sort=stargazers&per_page=100');
-        const f = (j || []).filter(x => !x.archived && Date.parse(x.pushed_at) > now - MF_6M && Date.parse(x.pushed_at) > it.at + MF_30J && (x.stargazers_count > 0 || Date.parse(x.pushed_at) - Date.parse(x.created_at) > 14 * 864e5))
+        const f = (j || []).filter(x => !x.archived && Date.parse(x.pushed_at) > now - 1095 * 864e5 && Date.parse(x.pushed_at) > it.at + MF_30J && (x.stargazers_count > 0 || Date.parse(x.pushed_at) - Date.parse(x.created_at) > 14 * 864e5))
           .map(x => ({ full: x.full_name, at: Date.parse(x.pushed_at), stars: x.stargazers_count || 0, def: x.default_branch || 'main' }))
           .sort((a, b) => b.at - a.at).slice(0, 5);
         this._st.repos[it.full] = { t: Date.now(), forks: f };
@@ -1348,6 +1355,7 @@ class MajForkCard extends HTMLElement {
     this._cl = false; this._man = false; this._storeSave(); this._build(); this._render();
   }
   _render() {
+    this._thr();
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1432,7 +1440,8 @@ window.customCards.push({ type: 'maj-fork-card', name: 'Projets abandonnés et r
 {
 class MajHistoCard extends HTMLElement {
   setConfig(c) {
-    this._c = Object.assign({ days: 7 }, c || {});
+    this._c = Object.assign({ days: 7 }, this._bg ? window.__majCfgGet('maj-histo-card') : (c || {}));
+    if (!this._bg) window.__majCfgSet('maj-histo-card', this._c);
     this._c.days = Math.max(1, Math.min(90, Number(this._c.days) || 7));
     if (!this._bg) (window.__majLive = window.__majLive || {})['maj-histo-card'] = this;
     this._open = this._open || {}; this._notes = this._notes || {}; this._ev = this._ev || null;

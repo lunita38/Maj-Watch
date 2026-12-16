@@ -70,7 +70,9 @@ min_commits: 5
 ```
 
 Les filtres et tris que tu choisis sur les puces sont mémorisés et restent prioritaires sur les valeurs par défaut.
-Les réglages `old_months`, `recent_days`, `inactive_months` et `min_commits` s'appliquent à la vue entière (dernière carte chargée).
+Les seuils (`old_months`, `recent_days`, `inactive_months`, `min_commits`) sont propres à chaque carte : deux cartes du même type peuvent avoir des réglages différents sans se perturber.
+La collecte en arrière-plan (carte absente de l'écran) reprend les derniers réglages enregistrés par la carte, mémorisés dans le navigateur.
+Les filtres et tris choisis sur les puces de la carte « Mises à jour » sont partagés entre plusieurs exemplaires de cette carte.
 
 ## Limites connues
 - Les applications qui partagent un même dépôt ne sont suivies que par les infos du dépôt (pas de versions ni de forks).
