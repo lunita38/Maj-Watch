@@ -21,6 +21,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 Chaque ligne des cartes **Mises à jour**, **Pré-versions** et **Projets abandonnés** a une punaise.
 Un élément épinglé passe en tête de liste (dans son groupe pour les mises à jour) et se retrouve avec la puce de filtre « Épinglées » ou « Épinglés ».
 Les épingles sont enregistrées côté serveur : elles sont les mêmes sur tous tes appareils.
+La carte **Historique** repère les mises à jour qui concernent un élément épinglé : une punaise devant le nom, une puce de filtre « Épinglées » et un compteur dans le résumé. Le rapprochement se fait par l'entité de mise à jour ou par le dépôt GitHub (même élément épinglé depuis Pré-versions ou Projets abandonnés).
 
 ## Indicateurs de dépôt
 

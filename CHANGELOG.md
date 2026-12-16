@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.3.0 — 2026-12-16
+
+### Nouveau
+- **Historique : éléments épinglés.** Les mises à jour d'un élément épinglé portent une punaise, avec une puce de filtre « Épinglées » et un compteur dans le résumé. Le rapprochement fonctionne par entité ou par dépôt GitHub, donc un élément épinglé depuis Pré-versions ou Projets abandonnés est aussi repéré.
+
 ## 1.2.0 — 2026-12-16
 
 ### Nouveau
