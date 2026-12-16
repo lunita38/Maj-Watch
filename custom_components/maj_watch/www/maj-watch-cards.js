@@ -8,6 +8,41 @@ window.__majCfgGet = tag => { try { return JSON.parse(localStorage.getItem('majc
 window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, JSON.stringify(c || {})); } catch (e) { } };
 window.__majBrkRx = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
 window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit[ée]|incompatibilit[ée]s?)/gi, m => '<span style="display:inline-block;padding:0 6px;margin:0 1px;border-radius:6px;font-weight:900;letter-spacing:.2px;line-height:1.5;color:#fff;background:hsl(6, 85%, 50%);box-shadow:0 0 0 1px color-mix(in srgb, hsl(6, 85%, 50%) 50%, transparent)">' + m + '</span>');
+
+window.__majFr = md => {
+  const txt = String(md == null ? '' : md);
+  const NL = String.fromCharCode(10);
+  const LG = { fr: 'fr|fra|fre|fr-fr|fr_fr|francais|français|french|francaise|française|france|🇫🇷', en: 'en|eng|en-us|en-gb|english|anglais|🇬🇧|🇺🇸', de: 'de|deu|ger|deutsch|german|allemand|🇩🇪', es: 'es|spa|espanol|español|spanish|espagnol|🇪🇸', it: 'it|ita|italiano|italian|italien|🇮🇹', nl: 'nl|nld|dutch|nederlands|néerlandais|🇳🇱', pt: 'pt|por|portugues|português|portuguese|portugais|🇵🇹|🇧🇷', pl: 'pl|pol|polski|polish|polonais|🇵🇱', ru: 'ru|rus|русский|russian|russe|🇷🇺', zh: 'zh|chi|中文|chinese|chinois|🇨🇳', ja: 'ja|jpn|日本語|japanese|japonais|🇯🇵', ko: 'ko|한국어|korean|coréen|🇰🇷', cs: 'cs|čeština|czech|tchèque|🇨🇿', sv: 'sv|svenska|swedish|suédois|🇸🇪', tr: 'tr|türkçe|turkish|turc|🇹🇷' };
+  const MAP = {};
+  Object.keys(LG).forEach(k => LG[k].split('|').forEach(n => { MAP[n] = k; }));
+  const norm = l => l.replace(/<[^>]*>/g, ' ').replace(/[*_`#>:|\\/()[\]\-–—.]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const lines = txt.split(NL);
+  const mk = lines.map(l => {
+    const n = norm(l);
+    if (!n || n.length > 40) return null;
+    const parts = n.split(' ').filter(x => x);
+    if (parts.length > 3) return null;
+    const ks = parts.map(x => MAP[x]);
+    const found = ks.filter(x => x);
+    const rest = parts.filter((x, i) => !ks[i] && !/^(version|release|notes|changelog|language|langue)$/.test(x));
+    return found.length && !rest.length ? found[0] : null;
+  });
+  const known = new Set(mk.filter(x => x));
+  if (known.has('fr') && known.size > 1) {
+    const out = []; let cur = null;
+    lines.forEach((l, i) => {
+      if (mk[i]) { cur = mk[i]; return; }
+      if (cur === null || cur === 'fr') out.push(l);
+    });
+    return out.join(NL);
+  }
+  const PFX = /^(\s*(?:[-*+]\s*)?)(?:\[|\()?(?:(🇫🇷|🇬🇧|🇺🇸|🇩🇪|🇪🇸|🇮🇹|🇳🇱|🇵🇹|🇧🇷|🇵🇱|🇷🇺|🇨🇳|🇯🇵|🇰🇷)|(FR|EN|DE|ES|IT|NL|PT|PL|RU|ZH|JA|KO))(?:\]|\))?\s*[:\-–—]?\s+/;
+  const pf = lines.map(l => { const m = PFX.exec(l); if (!m) return null; return m[2] ? (m[2] === '🇫🇷' ? 'fr' : 'x') : (m[3] === 'FR' ? 'fr' : 'x'); });
+  if (pf.indexOf('fr') >= 0 && pf.indexOf('x') >= 0) {
+    return lines.filter((l, i) => pf[i] !== 'x').map(l => l.replace(PFX, '$1')).join(NL);
+  }
+  return txt;
+};
 window.__majE = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 window.__majEditor = (schema, labels, help) => class extends HTMLElement {
   setConfig(c) { this._c = c || {}; this._r(); }

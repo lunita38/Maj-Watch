@@ -6,16 +6,13 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.1.0
+## Dernière version : 1.2
 
-- **Ruptures annoncées** : le mot « breaking change » est surligné en rouge dans les changelogs ; la carte Mises à jour ajoute une puce « Rupture annoncée », un filtre « Ruptures » et remonte ces éléments dans le tri.
-- **Notes** sur chaque élément (bouton note à côté de la punaise), visibles dans les listes et dans l'historique.
-- **Nouvelle carte « Tendances et données »** : historique long des mises à jour, dépôts qui ralentissent ou reprennent, consommation GitHub, export et import.
-- **Notifications** pour les éléments épinglés (nouvelle pré-version, dépôt archivé ou renommé, mise à jour disponible), option activable dans la configuration.
-- **Historique long côté serveur** des mises à jour installées, conservé même sans carte affichée.
-- **Export / import** des épingles, notes, historique et tendances (fusion ou remplacement).
+- **Ruptures annoncées** : le mot « breaking change » est surligné en rouge dans les changelogs (Mises à jour, Pré-versions, Historique). La carte Mises à jour ajoute une puce « Rupture annoncée », un filtre « Ruptures » et remonte ces éléments dans le tri.
+- **Changelogs en français** : quand une note de version existe en plusieurs langues dont le français, seule la partie française est affichée.
+- **Correctif** : fichier de constantes restauré (l'intégration ne démarrait pas avec l'erreur « cannot import name CARDS_URL »).
 
-Détail des versions précédentes : [CHANGELOG.md](CHANGELOG.md).
+Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
 ## Fonctionnalités
 - Collecte en arrière-plan, sans dashboard ouvert (toutes les 30 min par défaut, réglable de 10 à 240 min).
@@ -53,11 +50,19 @@ L'intégration enregistre chaque mise à jour installée (jusqu'à 5 000 événe
 - le nombre de mises à jour par mois et les éléments les plus souvent mis à jour ;
 - les dépôts qui **ralentissent** (actifs puis sans commit depuis plus de 3 mois) ou qui **reprennent** ;
 - la courbe du quota restant.
-L'historique commence à l'installation de la 1.1.0 ; les tendances demandent au moins 8 semaines de relevés.
+L'historique commence à l'installation de la version 1.1 ; les tendances demandent au moins 8 semaines de relevés.
 
 ## Export et import
 
 Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
+
+## Changelogs en français
+
+Quand une note de version contient plusieurs langues (sections « English » et « Français », drapeaux, balises `<details>`, ou lignes préfixées `FR:` / `[FR]`), les cartes n'affichent que la partie française. Sans partie française, la note est affichée telle quelle.
+
+## Ruptures annoncées
+
+Le mot « breaking change » (et « rupture de compatibilité ») est surligné en rouge dans les notes de version. La carte Mises à jour ajoute une puce « Rupture annoncée » sur la ligne concernée, un filtre « Ruptures » et classe ces éléments plus haut.
 
 ## Indicateurs de dépôt
 

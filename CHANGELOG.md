@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 1.2
+
+### Nouveau
+- **Ruptures annoncées** : « breaking change » (ou « rupture de compatibilité ») est surligné en rouge dans les notes de version des cartes Mises à jour, Pré-versions et Historique. La carte Mises à jour affiche en plus une puce « Rupture annoncée », un filtre « Ruptures » (aussi disponible comme filtre par défaut dans l'éditeur) et classe ces éléments plus haut dans le tri par gravité.
+- **Changelogs en français uniquement** : quand une note de version est écrite en plusieurs langues dont le français (sections « English » / « Français », drapeaux, balises `<details>`, lignes préfixées `FR:` ou `[FR]`), seule la partie française est affichée. Sans partie française, la note reste intacte.
+
+### Modifié
+- « Breaking changes » n'est plus traduit en « Changements majeurs » dans les notes de version, pour que le mot d'origine reste visible et surligné.
+
+### Corrigé
+- L'intégration ne démarrait pas (« cannot import name CARDS_URL ») : le fichier des constantes avait été tronqué dans une version intermédiaire. Il est restauré et complété.
+
 ## 1.1
 
 ### Nouveau
@@ -8,7 +20,6 @@
 - **Éditeur visuel pour chaque carte** : titre, filtre et tri au chargement, seuils (stable périmée, inactivité, commits d'avance, période) et affichage des blocs ou des boutons. Chaque carte applique ses propres seuils.
 - **Toutes les requêtes GitHub des cartes passent par l'intégration** (quota de 5 000 requêtes par heure avec jeton) : plus aucune requête n'est faite depuis le navigateur.
 - **Épingles** : épingle des éléments dans les cartes Mises à jour, Pré-versions et Projets abandonnés ; ils passent en tête et se filtrent avec une puce dédiée. Partagées entre appareils. L'Historique repère les mises à jour d'un élément épinglé (punaise, puce de filtre « Épinglées », compteur dans le résumé).
-- **Ruptures annoncées** : « breaking change » (ou « rupture de compatibilité ») est surligné en rouge dans les notes de version des cartes Mises à jour, Pré-versions et Historique. La carte Mises à jour affiche en plus une puce « Rupture annoncée », un filtre « Ruptures » et classe ces éléments plus haut.
 - **Notes** sur les éléments (Mises à jour, Pré-versions, Projets abandonnés), affichées aussi dans l'Historique. Stockées côté serveur.
 - **Indicateurs de dépôt (GraphQL, avec jeton)** : archivé, renommé, introuvable, dernier commit, issues ouvertes, affichés dans Pré-versions et Projets abandonnés. Un dépôt archivé est listé dans Projets abandonnés même récemment mis à jour, avec une puce « Archivés ».
 - **Stockage côté serveur** des données calculées par les cartes (analyse des pré-versions, notes de version, forks vérifiés, épingles, notes), sauvegardé avec Home Assistant et partagé entre appareils. Reprise automatique des données déjà stockées dans le navigateur.
@@ -21,6 +32,7 @@
 - Nouvelles commandes WebSocket (administrateurs) : `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/insights`, `maj_watch/export`, `maj_watch/import`.
 
 ### Modifié
+- Icône et logo de l'intégration (dossier `brand/`).
 - Le manifeste dépend désormais de `http` et `frontend` (service du fichier des cartes).
 
 ### Corrigé
