@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/banner.png" alt="MAJ Watch" width="720"></p>
+
 # MAJ Watch
 
 Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
