@@ -8,6 +8,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 ## Dernière version : 1.1.0
 
+- **Ruptures annoncées** : le mot « breaking change » est surligné en rouge dans les changelogs ; la carte Mises à jour ajoute une puce « Rupture annoncée », un filtre « Ruptures » et remonte ces éléments dans le tri.
 - **Notes** sur chaque élément (bouton note à côté de la punaise), visibles dans les listes et dans l'historique.
 - **Nouvelle carte « Tendances et données »** : historique long des mises à jour, dépôts qui ralentissent ou reprennent, consommation GitHub, export et import.
 - **Notifications** pour les éléments épinglés (nouvelle pré-version, dépôt archivé ou renommé, mise à jour disponible), option activable dans la configuration.
@@ -85,7 +86,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Carte | Type | Rôle |
 |---|---|---|
 | En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub. |
-| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur), filtres, tris, installation groupée. |
+| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
