@@ -105,7 +105,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
-| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `maj`, `brk` (ruptures annoncées), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_filters`, `show_plan`, `show_skipped` | `true` | Filtres et tri, bloc « À prévoir », mises à jour ignorées. |
 | Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement. |
 | Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
