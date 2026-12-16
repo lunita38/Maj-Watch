@@ -52,7 +52,7 @@ L'intégration enregistre chaque mise à jour installée (jusqu'à 5 000 événe
 - le nombre de mises à jour par mois et les éléments les plus souvent mis à jour ;
 - les dépôts qui **ralentissent** (actifs puis sans commit depuis plus de 3 mois) ou qui **reprennent** ;
 - la courbe du quota restant.
-L'historique commence à l'installation de la 1.4.0 ; les tendances demandent au moins 8 semaines de relevés.
+L'historique commence à l'installation de la 1.1.0 ; les tendances demandent au moins 8 semaines de relevés.
 
 ## Export et import
 
