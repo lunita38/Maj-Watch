@@ -6,11 +6,14 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.2
+## Dernière version : 1.3
 
-- **Ruptures annoncées** : le mot « breaking change » est surligné en rouge dans les changelogs (Mises à jour, Pré-versions, Historique). La carte Mises à jour ajoute une puce « Rupture annoncée », un filtre « Ruptures » et remonte ces éléments dans le tri.
-- **Changelogs en français** : quand une note de version existe en plusieurs langues dont le français, seule la partie française est affichée.
-- **Correctif** : fichier de constantes restauré (l'intégration ne démarrait pas avec l'erreur « cannot import name CARDS_URL »).
+- **Lu** : un bouton œil grise la ligne ; pour une mise à jour en attente, il la déclare aussi « prête maintenant » dans Update Manager.
+- **Tâches liées à une version** sur les mises à jour et pré-versions, et nouvelle carte **Tâches des mises à jour**.
+- **Alertes en bandeaux** (sécurité, critique, rupture annoncée), **épingles plus visibles**, **relèves déjà installées** distinguées dans Projets abandonnés.
+- **En-tête** : petit graphique des requêtes GitHub sur 24 h.
+- **Filtres au choix** dans l'éditeur de chaque carte, un par un.
+- **Correctif** : les fonctions de la 1.2 (changelog en français, ruptures surlignées) sont maintenant branchées dans les cartes.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
