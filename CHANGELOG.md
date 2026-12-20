@@ -2,6 +2,9 @@
 
 ## Non publié
 
+### Modifié
+- **Boutons Épingler, Note, Tâche et Lu en rangée** : ils ne sont plus mélangés aux pastilles d'info. Ils forment une rangée de boutons de 32 px avec icône et libellé, sous chaque ligne des cartes Mises à jour, Pré-versions, Projets abandonnés (Épingler, Note, Lu) et Dépréciations (Lu). Un bouton actif est plein (Épinglé, note présente, tâches en cours avec leur nombre, Lu).
+
 ### Corrigé
 - Les « lu » (et aussi épingles, notes et tâches) pouvaient disparaître : chaque appareil réenregistrait toute la liste qu'il avait chargée à l'ouverture, ce qui effaçait ce qu'un autre appareil (ou un autre onglet resté ouvert) avait ajouté entre-temps. Chaque action n'envoie plus que l'élément modifié (nouvelle commande `maj_watch/kv_patch`), et les cartes relisent ces données toutes les minutes au plus.
 
