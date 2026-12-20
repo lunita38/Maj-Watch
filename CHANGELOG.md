@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 1.4
+
+### Nouveau
+- **Prérequis annoncés** : la carte Mises à jour repère dans le changelog les prérequis (version minimale de Home Assistant, autre composant ou application nécessaire, version minimale d'un autre composant) et les compare à ton installation. Un bandeau l'indique : rouge si non rempli, orange si à vérifier, vert si rempli. Détail avec la ligne du changelog dans la ligne dépliée, nouveau filtre « Prérequis », et les prérequis non remplis remontent dans le tri par importance.
+- **Carte Notes** (`custom:maj-notes-card`) : toutes les notes avec leurs détails (élément, versions, date, épingle, lecture, tâches liées), filtres et tris. On peut y modifier ou supprimer une note, ou la transformer en tâche en choisissant la version visée.
+- **Tout lu / Rien lu** : raccourci en haut des cartes Mises à jour, Pré-versions, Projets abandonnés et Dépréciations, qui marque d'un coup les éléments affichés. Dans Mises à jour, « Tout lu » demande confirmation car il déclare aussi les mises à jour « prêtes » dans Update Manager. Option `show_readall` pour le masquer.
+
+### Modifié
+- **Changelog limité à la mise à jour** : quand un changelog empile toutes les versions, seules celles qui suivent la tienne jusqu'à la dernière sont affichées (et analysées pour les alertes), avec un bouton « Tout le changelog ».
+- La note d'un élément s'affiche maintenant sur toute la largeur, sous la rangée de boutons, dans la carte Mises à jour.
+
 ## 1.3.2
 
 ### Corrigé

@@ -6,9 +6,12 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.3.2
+## Dernière version : 1.4
 
-- **Correctif** : sur téléphone, « Lu » (et l'épingle) dans Mises à jour ne revient plus tout seul en arrière ; un appui ne compte plus qu'une fois, même quand la carte met du temps à se redessiner.
+- **Prérequis annoncés** dans le changelog (version de Home Assistant, autre composant ou application) comparés à ton installation, avec un bandeau rouge, orange ou vert.
+- **Changelog limité à ta mise à jour** : seules les versions qui te concernent sont affichées.
+- **Carte Notes** : toutes les notes au même endroit, avec filtres ; modifier, supprimer, ou transformer une note en tâche avec choix de la version.
+- **Tout lu / Rien lu** en haut des cartes Mises à jour, Pré-versions, Projets abandonnés et Dépréciations.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -33,9 +36,13 @@ La carte **Historique** repère les mises à jour qui concernent un élément é
 
 Le bouton Note, dans la rangée d'actions sous la ligne (Épingler, Note, Tâche, Lu), ouvre une petite fenêtre de saisie (500 caractères). La note s'affiche sous la ligne de l'élément dans Mises à jour, Pré-versions et Projets abandonnés, et dans l'Historique pour les mises à jour du même élément. Elle est enregistrée côté serveur, donc identique sur tous tes appareils.
 
+La carte **Notes** (`custom:maj-notes-card`) réunit toutes les notes : élément, version installée et disponible, date de la note, épingle, lecture et tâches liées, avec des filtres (à installer, mises à jour, dépôts, épinglées, avec ou sans tâche, élément absent) et trois tris. Depuis la carte, tu peux **modifier** ou **supprimer** une note, ou la **transformer en tâche** : tu choisis la version visée (disponible, installée ou autre), le texte est repris de la note, et la note peut être supprimée dans la foulée.
+
 ## Lu
 
 Le bouton œil marque une ligne comme lue : elle est grisée. Dans **Mises à jour**, marquer une mise à jour lue la déclare aussi « prête maintenant » dans Update Manager (`update_manager/force_ready`), qui la planifie sans attendre son délai. Dans **Pré-versions**, **Projets abandonnés** et **Dépréciations**, « lu » ne fait que griser la ligne. Le « lu » d'une mise à jour ou d'une pré-version vaut pour une version : une nouvelle version redevient non lue. Repasser une ligne en non lu ne retire pas l'état « prête » dans Update Manager.
+
+En haut des cartes **Mises à jour**, **Pré-versions**, **Projets abandonnés** et **Dépréciations**, le raccourci **Tout lu** / **Rien lu** marque d'un coup les éléments affichés (après filtre). Dans Mises à jour, « Tout lu » demande confirmation, car il déclare aussi chaque mise à jour « prête » dans Update Manager.
 
 ## Tâches
 
@@ -65,6 +72,14 @@ Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) 
 ## Changelogs en français
 
 Quand une note de version contient plusieurs langues (sections « English » et « Français », drapeaux, balises `<details>`, ou lignes préfixées `FR:` / `[FR]`), les cartes n'affichent que la partie française. Sans partie française, la note est affichée telle quelle.
+
+## Changelog limité à ta mise à jour
+
+Quand le changelog d'une mise à jour empile toutes les versions (la dernière en haut), la carte Mises à jour n'affiche que celles qui te concernent : de la version qui suit la tienne jusqu'à la dernière. Une ligne indique « 3 versions sur 25 » et un bouton « Tout le changelog » affiche le reste. Les alertes (sécurité, rupture, prérequis) ne regardent que ces versions.
+
+## Prérequis annoncés
+
+La carte Mises à jour lit le changelog à la recherche de prérequis : version minimale de Home Assistant (« requires Home Assistant 2026.11 », « minimum HA 2026.12 »), autre composant ou application nécessaire (« requires the Zigbee2MQTT add-on »), version minimale d'un autre composant (« requires Music Assistant 2.4.0 »). Chaque prérequis est comparé à ton installation et un bandeau l'indique : rouge si non rempli (« HA ≥ 2027.1, tu as 2026.12.3 »), orange si à vérifier (composant non retrouvé ou version non lisible), vert si rempli. Le détail, avec la ligne du changelog, est dans la ligne dépliée. Un filtre « Prérequis » liste les mises à jour à vérifier, et celles dont un prérequis n'est pas rempli remontent dans le tri par importance. La détection repose sur des phrases courantes (anglais et français) : une formulation inhabituelle peut passer inaperçue.
 
 ## Ruptures annoncées
 
@@ -103,6 +118,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
 | Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
 | Tâches des mises à jour | `custom:maj-tasks-card` | Tâches liées à une version, regroupées par élément, avec leur état (installée, à installer). |
+| Notes | `custom:maj-notes-card` | Toutes les notes avec leurs détails et filtres ; modifier, supprimer, transformer en tâche avec choix de la version. |
 | Tendances et données | `custom:maj-trends-card` | Historique long, tendances des dépôts, quota GitHub, export et import. |
 
 ### Options (éditeur visuel ou YAML)
@@ -112,11 +128,13 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
-| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `maj`, `brk` (ruptures annoncées), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
-| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches | `show_filters` | `true` | Affiche les puces de filtre. |
-| Mises à jour, Pré-versions, Projets abandonnés | `show_sort` | `true` | Affiche le tri. |
-| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
+| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `show_filters` | `true` | Affiche les puces de filtre. |
+| Mises à jour, Pré-versions, Projets abandonnés, Notes | `show_sort` | `true` | Affiche le tri. |
+| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
+| Notes | `default_filter`, `default_sort` | `all`, `rec` | Filtre (`all`, `pend`, `upd`, `repo`, `pin`, `task`, `notask`, `gone`) et tri (`rec`, `old`, `az`) au chargement. |
+| Mises à jour, Pré-versions, Projets abandonnés, Dépréciations | `show_readall` | `true` | Affiche le raccourci « Tout lu / Rien lu ». |
 | Tâches | `default_filter`, `show_clear` | `open`, `true` | Filtre au chargement (`open`, `done`, `all`), bouton « Effacer les tâches terminées ». |
 | Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement. |
 | Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
