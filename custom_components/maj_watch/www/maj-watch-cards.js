@@ -786,7 +786,12 @@ const build = (variables, hass) => {
     try {
       window.__majC[type] = (window.__majC[type] || 0) + 1;
       const pt = ev.changedTouches && ev.changedTouches[0] ? ev.changedTouches[0] : ev;
-      if (type === 'pointerdown' || type === 'touchstart' || type === 'mousedown') { window.__majD = [pt.clientX, pt.clientY]; return; }
+      if (type === 'pointerdown' || type === 'touchstart' || type === 'mousedown') {
+        /* un geste = un appui : seuls pointerdown (ou touchstart sans Pointer Events) ouvrent un nouveau geste ;
+           les mousedown/mouseup/click qu'Android envoie ensuite appartiennent au même appui */
+        if (type === 'pointerdown' || (!window.PointerEvent && type !== 'mousedown') || (!window.PointerEvent && !('ontouchstart' in window))) { window.__majG = (window.__majG || 0) + 1; window.__majD = [pt.clientX, pt.clientY]; }
+        return;
+      }
       let el = majFind(ev);
       if (!el) {
         const pth = ev.composedPath ? ev.composedPath() : [];
@@ -799,7 +804,14 @@ const build = (variables, hass) => {
       let moved = false;
       if (type !== 'click') { const d = window.__majD; moved = !!d && (Math.abs(pt.clientX - d[0]) > 12 || Math.abs(pt.clientY - d[1]) > 12); }
       if (type === 'click') { ev.preventDefault(); ev.stopPropagation(); }
-      if (!moved && Date.now() - (window.__majLast || 0) > 700) { window.__majLast = Date.now(); majAct(el); }
+      /* une seule action par geste ; le délai se compte après l'action, car un téléphone lent
+         peut mettre plus de 700 ms à redessiner et livrer le click en retard (sinon « lu » puis « non lu ») */
+      const kbd = type === 'click' && ev.detail === 0;
+      const same = !kbd && window.__majActG === (window.__majG || 0);
+      if (!moved && !same && Date.now() - (window.__majLast || 0) > 700) {
+        window.__majActG = window.__majG || 0; window.__majLast = Date.now();
+        try { majAct(el); } finally { window.__majLast = Date.now(); }
+      }
     } catch (e) { window.__majDbg = 'err ' + e; majShow(); }
   };
   if (window.__majL) Object.keys(window.__majL).forEach(t => document.removeEventListener(t, window.__majL[t], true));
