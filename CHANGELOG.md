@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.3.2
 
 ### Corrigé
 - **« Lu » qui revenait en « non lu » dans Mises à jour** (et épingle qui se désépinglait) : sur téléphone, quand la carte mettait plus de 700 ms à se redessiner, le même appui était compté deux fois (« lu » puis « non lu »). La carte ne compte plus qu'une action par appui, quel que soit le temps de rendu.

@@ -6,10 +6,9 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.3.1
+## Dernière version : 1.3.2
 
-- **Boutons Épingler, Note, Tâche et Lu en rangée** sous chaque ligne : plus gros, avec libellé, séparés des pastilles d'info.
-- **Correctif** : les « lu » (et épingles, notes, tâches) ne s'effacent plus entre appareils ; chaque action n'enregistre que l'élément modifié. Redémarrer Home Assistant après la mise à jour.
+- **Correctif** : sur téléphone, « Lu » (et l'épingle) dans Mises à jour ne revient plus tout seul en arrière ; un appui ne compte plus qu'une fois, même quand la carte met du temps à se redessiner.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
