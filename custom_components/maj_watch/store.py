@@ -6,7 +6,7 @@ import json
 from typing import Any
 
 # Clés que les cartes peuvent lire et écrire
-KEYS = ("majh_store", "majp_store", "majf_store", "majpins", "majnotes")
+KEYS = ("majh_store", "majp_store", "majf_store", "majpins", "majnotes", "majread", "majtasks")
 MAX_BYTES = 3_000_000
 
 
@@ -38,7 +38,7 @@ class MajKV:
 
 
 # --- Export / import ---------------------------------------------------------
-EXPORT_KEYS = ("majpins", "majnotes", "history", "trend")
+EXPORT_KEYS = ("majpins", "majnotes", "majread", "majtasks", "history", "trend")
 FORMAT = 1
 
 
@@ -60,6 +60,10 @@ def _valid(key: str, v: Any) -> bool:
         return isinstance(v.get("p", {}), dict)
     if key == "majnotes":
         return isinstance(v.get("n", {}), dict) and all(isinstance(x, dict) for x in v.get("n", {}).values())
+    if key == "majread":
+        return isinstance(v.get("r", {}), dict)
+    if key == "majtasks":
+        return isinstance(v.get("t", {}), dict) and all(isinstance(x, dict) for x in v.get("t", {}).values())
     if key == "history":
         return isinstance(v.get("e", []), list) and all(
             isinstance(x, dict) and isinstance(x.get("id"), str) and isinstance(x.get("t"), (int, float))
@@ -82,6 +86,10 @@ def merge_value(key: str, cur: Any, new: dict[str, Any], history_max: int, trend
             if k not in out or float(n.get("at") or 0) >= float(out[k].get("at") or 0):
                 out[k] = n
         return {"v": 1, "n": out}
+    if key == "majread":
+        return {"v": 1, "r": {**cur.get("r", {}), **new.get("r", {})}}
+    if key == "majtasks":
+        return {"v": 1, "t": {**cur.get("t", {}), **new.get("t", {})}}
     if key == "history":
         seen = {(e["id"], e["t"], e.get("v")): e for e in cur.get("e", [])}
         for e in new.get("e", []):

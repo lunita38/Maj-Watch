@@ -86,6 +86,7 @@ G.sv = async (type, extra) => {
 };
 G.srvSt = s => {
   if (s && s.limit) G.st = { rem: s.remaining, lim: s.limit, reset: (s.reset || 0) * 1000, t: Date.now(), err: '' };
+  if (s && Array.isArray(s.quota)) G.q = s.quota;
   G.tok = !!(s && s.authenticated);
 };
 G.probe = async () => {
@@ -141,7 +142,7 @@ G.up = async () => {
   try { await G.pp; } catch (e) { }
   return !!G.srv;
 };
-const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins', 'majnotes'];
+const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins', 'majnotes', 'majread', 'majtasks'];
 window.__majKV = {
   ws: async (hass, msg) => {
     const t = msg.type, key = msg.key;
@@ -170,7 +171,7 @@ const P = window.__majPins = {
     if (P.ld || P.lp) return;
     const h = P.hass(); if (!h) return;
     P.lp = true;
-    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); } catch (e) { }
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); R.load(); T.load(); } catch (e) { }
     P.lp = false;
   },
   toggle: k => {
@@ -242,6 +243,95 @@ window.__majNoteFor = (id, url) => {
   if (!m) return '';
   const full = (m[1] + '/' + m[2].replace(/[.]git$/, '')).toLowerCase(), k = Object.keys(N.s).filter(x => x.indexOf('repo:') === 0 && x.slice(5).toLowerCase() === full)[0];
   return k ? N.get(k) : '';
+};
+const mkKV = (key, field) => {
+  const S = { s: {}, subs: new Set(), ld: false };
+  S.fire = () => { S.subs.forEach(el => { try { if (el.isConnected) el._render(); } catch (e) { } }); P.fire(); };
+  S.load = async () => {
+    if (S.ld || S.lp) return;
+    const h = P.hass(); if (!h) return;
+    S.lp = true;
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: key }); S.s = (r && r.value && r.value[field]) || {}; S.ld = true; S.fire(); } catch (e) { }
+    S.lp = false;
+  };
+  S.save = () => {
+    S.fire();
+    const h = P.hass(), v = { v: 1 }; v[field] = S.s;
+    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: key, value: v }).catch(() => { });
+  };
+  return S;
+};
+window.__majToast = msg => { const ha = document.querySelector('home-assistant'); if (ha) ha.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: msg }, bubbles: true, composed: true })); };
+const mAtt = (mode, act, key, extra) => (mode === 'maj' ? 'data-maj="' + act + '" data-mid="' : 'data-act="' + act + '" data-k="') + window.__majE(key) + '"' + (extra || '');
+const mIc = (i, s) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-size:' + s + 'px;width:' + s + 'px;height:' + s + 'px"></ha-icon>';
+
+/* « Lu » : grise la ligne (et, pour une mise à jour en attente, la marque prête dans Update Manager) */
+const R = window.__majRead = mkKV('majread', 'r');
+R.has = k => !!R.s[k];
+R.toggle = k => { if (R.s[k]) delete R.s[k]; else R.s[k] = Math.floor(Date.now() / 1000); R.save(); return !!R.s[k]; };
+window.__majReadBtn = (key, mode) => {
+  const on = R.has(key);
+  const st = on
+    ? 'gap:3px;padding:0 7px 0 4px;font-size:10px;font-weight:800;white-space:nowrap;color:var(--card-background-color, #fff);background:var(--secondary-text-color);border:1px solid var(--secondary-text-color)'
+    : 'width:22px;color:var(--secondary-text-color);background:transparent;border:1px solid color-mix(in srgb, var(--secondary-text-color) 45%, transparent);box-sizing:border-box';
+  return '<span ' + mAtt(mode, 'read', key) + ' title="' + (on ? 'Marquer non lu' : 'Marquer lu') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;height:18px;border-radius:9px;' + st + '">' + mIc(on ? 'mdi:eye-check' : 'mdi:eye-outline', 13) + (on ? 'Lu' : '') + '</span>';
+};
+window.__majReadRow = on => on ? 'opacity:.5;filter:grayscale(1);' : '';
+
+/* Tâches liées à une version précise */
+const T = window.__majTasks = mkKV('majtasks', 't');
+T.list = () => Object.keys(T.s).map(id => Object.assign({ id: id }, T.s[id]));
+T.of = k => T.list().filter(x => x.k === k).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || a.at - b.at);
+T.add = (k, ver, name, txt) => {
+  txt = String(txt || '').trim().slice(0, 300); if (!txt) return;
+  const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  T.s[id] = { k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) };
+  T.save();
+};
+T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; T.save(); };
+T.del = id => { delete T.s[id]; T.save(); };
+T.edit = (k, ver, name) => {
+  const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
+  const w = document.createElement('div'); w.id = 'maj-note-dlg';
+  w.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px';
+  const b = document.createElement('div');
+  b.style.cssText = 'width:100%;max-width:420px;box-sizing:border-box;padding:14px;border-radius:14px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#000);box-shadow:0 8px 30px rgba(0,0,0,.4)';
+  const bt = 'cursor:pointer;touch-action:manipulation;padding:7px 14px;border-radius:14px;font-size:12.5px;font-weight:800;border:0;';
+  const inp = 'width:100%;box-sizing:border-box;font-size:13px;border-radius:8px;border:1px solid var(--divider-color);padding:8px;background:var(--card-background-color);color:var(--primary-text-color)';
+  const cur = T.of(k).filter(x => !x.done);
+  b.innerHTML = '<div style="font-size:13px;font-weight:800;margin-bottom:8px">Nouvelle tâche · ' + window.__majE(name || k.replace(/^(upd|repo):/, '')) + '</div>'
+    + (cur.length ? '<div style="font-size:11px;color:var(--secondary-text-color);margin-bottom:8px">Déjà en cours : ' + cur.map(x => window.__majE(x.txt) + (x.ver ? ' (' + window.__majE(x.ver) + ')' : '')).join(' · ') + '</div>' : '')
+    + '<label style="font-size:11px;font-weight:800;color:var(--secondary-text-color)">Version</label><input data-f="ver" maxlength="60" style="' + inp + ';margin:3px 0 8px">'
+    + '<label style="font-size:11px;font-weight:800;color:var(--secondary-text-color)">À faire</label><textarea data-f="txt" rows="3" maxlength="300" placeholder="Ex. : vérifier la carte du salon après la mise à jour" style="' + inp + ';margin-top:3px"></textarea>'
+    + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button data-n="x" style="' + bt + 'background:transparent;color:var(--secondary-text-color)">Annuler</button><button data-n="s" style="' + bt + 'background:var(--primary-color);color:var(--text-primary-color, #fff)">Ajouter</button></div>';
+  const fv = b.querySelector('[data-f="ver"]'), ft = b.querySelector('[data-f="txt"]'); fv.value = ver || '';
+  b.addEventListener('click', ev => {
+    const t = ev.target.closest && ev.target.closest('[data-n]'); if (!t) return;
+    if (t.getAttribute('data-n') === 's') T.add(k, fv.value, name, ft.value);
+    w.remove();
+  });
+  w.addEventListener('click', ev => { if (ev.target === w) w.remove(); });
+  w.appendChild(b); document.body.appendChild(w);
+  setTimeout(() => { try { ft.focus(); } catch (e) { } }, 50);
+};
+window.__majTaskBtn = (key, ver, name, mode) => {
+  const n = T.of(key).filter(x => !x.done).length;
+  return '<span ' + mAtt(mode, 'task', key, ' data-ver="' + window.__majE(ver) + '" data-nm="' + window.__majE(name) + '"') + ' title="Ajouter une tâche pour cette version" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:2px;height:18px;padding:0 ' + (n ? '6px 0 4px' : '0') + ';' + (n ? '' : 'width:22px;') + 'border-radius:9px;box-sizing:border-box;font-size:10px;font-weight:800;color:' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ';background:' + (n ? 'color-mix(in srgb, hsl(262, 60%, 58%) 16%, transparent)' : 'transparent') + ';border:1px solid color-mix(in srgb, ' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ' 45%, transparent)">' + mIc('mdi:clipboard-check-outline', 13) + (n ? n : '') + '</span>';
+};
+window.__majTaskHtml = (key, mode) => {
+  const ts = T.of(key).filter(x => !x.done);
+  if (!ts.length) return '';
+  const V = 'hsl(262, 60%, 58%)';
+  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + '</div>').join('') + '</div>';
+};
+
+/* Filtres : chaque carte choisit dans son éditeur quels filtres afficher */
+window.__majHid = (c, k) => Array.isArray(c && c.hidden_filters) && c.hidden_filters.indexOf(k) >= 0;
+window.__majShowSort = c => (c && c.show_sort !== undefined) ? c.show_sort !== false : !(c && c.show_filters === false);
+window.__majFltEditor = (sch, lab, hlp, opts, sort) => {
+  const base = sch.filter(x => x.name !== 'show_filters' && x.name !== 'show_sort' && x.name !== 'hidden_filters');
+  const add = [{ name: 'show_filters', selector: { boolean: {} }, default: true }].concat(sort ? [{ name: 'show_sort', selector: { boolean: {} }, default: true }] : []).concat([{ name: 'hidden_filters', selector: { select: { multiple: true, mode: 'list', options: opts } } }]);
+  return window.__majEditor(base.concat(add), Object.assign({}, lab, { show_filters: 'Afficher les filtres', show_sort: 'Afficher le tri', hidden_filters: 'Filtres à masquer' }), Object.assign({}, hlp, { hidden_filters: 'Coche les puces de filtre à ne pas afficher sur cette carte. Les autres cartes ne sont pas touchées.' }));
 };
 const I = window.__majInfo = {
   m: {}, t: 0,
@@ -316,14 +406,23 @@ class MajHeaderCard extends HTMLElement {
   _ghPill() {
     const s = this._ghs, M = window.__majMkt || {}, lk = M.rl && Date.now() - M.rl < 600000;
     const hm = ms => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    let c = '#bdbdbd', t = 'GitHub …';
-    if (s && s.err) { c = '#ff5252'; t = 'GitHub injoignable'; }
+    const nf = x => Number(x).toLocaleString('fr-FR');
+    let c = '#bdbdbd', t = '…';
+    if (s && s.err) { c = '#ff5252'; t = 'injoignable'; }
     else if (s && s.rem !== undefined) {
-      if (s.rem <= 0) { c = '#ff5252'; t = 'GitHub saturée · reprise ' + hm(s.reset); }
-      else if (s.rem <= 12) { c = '#ffb300'; t = 'GitHub ' + s.rem + '/' + s.lim + ' · pause'; }
-      else { c = '#66bb6a'; t = 'GitHub ' + s.rem + '/' + s.lim; }
-    } else if (lk) { c = '#ff5252'; t = 'GitHub saturée · reprise ' + hm(M.rl + 600000); }
-    return '<span data-act="rl" style="cursor:pointer;user-select:none;touch-action:manipulation;flex:none;display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:800;white-space:nowrap;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3)"><span style="width:9px;height:9px;border-radius:5px;background:' + c + '"></span>' + this._esc(t) + '</span>';
+      if (s.rem <= 0) { c = '#ff5252'; t = 'saturée · ' + hm(s.reset); }
+      else if (s.rem <= 12) { c = '#ffb300'; t = nf(s.rem) + '/' + nf(s.lim) + ' · pause'; }
+      else { c = '#66bb6a'; t = nf(s.rem) + '/' + nf(s.lim); }
+    } else if (lk) { c = '#ff5252'; t = 'saturée · ' + hm(M.rl + 600000); }
+    const G = window.__majGH || {}, q = (G.q || []).slice(-48).map(x => [x[0], Math.max(0, (x[2] || 0) - x[1]), x[2] || 0]);
+    if (s && s.rem !== undefined && s.lim) q.push([Date.now() / 1000, Math.max(0, s.lim - s.rem), s.lim]);
+    let spark = '';
+    if (q.length >= 2) {
+      const W = 56, H = 18, mx = Math.max(1, Math.max.apply(null, q.map(x => x[1])) * 1.15);
+      const pts = q.map((x, i) => (i / (q.length - 1) * W).toFixed(1) + ',' + (H - 1 - x[1] / mx * (H - 2)).toFixed(1));
+      spark = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" style="display:block;flex:none"><polygon points="0,' + H + ' ' + pts.join(' ') + ' ' + W + ',' + H + '" fill="rgba(255,255,255,.22)"/><polyline points="' + pts.join(' ') + '" fill="none" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+    }
+    return '<span data-act="rl" title="Requêtes GitHub utilisées sur 24 h · restantes / limite de l’heure" style="cursor:pointer;user-select:none;touch-action:manipulation;flex:none;display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:12px;color:#fff;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.3)">' + spark + '<span style="display:flex;flex-direction:column;line-height:1.1"><span style="display:flex;align-items:center;gap:4px;font-size:9px;font-weight:800;letter-spacing:.3px;text-transform:uppercase;opacity:.85"><span style="width:7px;height:7px;border-radius:4px;background:' + c + '"></span>GitHub</span><span style="font-size:10px;font-weight:700;white-space:nowrap">' + this._esc(t) + '</span></span></span>';
   }
   _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
   _deep(sel, root, out) {
@@ -503,7 +602,7 @@ class MajUpdatesCard extends HTMLElement {
   }
   connectedCallback() { if (this._hass && !this._root) this._render(); }
   _render() {
-    window.__majPins.subs.add(this); window.__majPins.load();
+    window.__majPins.subs.add(this); window.__majPins.load(); window.__majRead.load(); window.__majTasks.load();
     if (!this._root) { this._root = this.attachShadow({ mode: 'open' }); }
     let html = '';
     try { html = build(this._c || {}, this._hass); } catch (e) { html = '<div style="color:var(--error-color);padding:8px">Erreur : ' + String(e && e.message || e) + '</div>'; }
@@ -585,6 +684,18 @@ const build = (variables, hass) => {
       window.__majPins.toggle(id);
     } else if (a === 'note') {
       window.__majUN.edit(id);
+    } else if (a === 'read') {
+      const on = window.__majRead.toggle(id), m = /^upd:([^@]+)@(.*)$/.exec(id || '');
+      if (on && m && hh.states['switch.update_manager']) {
+        const nm0 = String(((hh.states[m[1]] || {}).attributes || {}).friendly_name || m[1]);
+        hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] })
+          .then(() => window.__majToast(nm0 + ' : prête pour Update Manager'))
+          .catch(er => window.__majToast('Update Manager n’a pas pu marquer ' + nm0 + ' prête : ' + String((er && er.message) || er)));
+      }
+    } else if (a === 'task') {
+      window.__majTasks.edit(id, el.getAttribute('data-ver'), el.getAttribute('data-nm'));
+    } else if (a === 'tdone') {
+      window.__majTasks.done(id);
     } else if (a === 'chk') {
       if (SEL[id]) delete SEL[id]; else SEL[id] = true;
       majRefresh();
@@ -654,11 +765,11 @@ const build = (variables, hass) => {
   if (window.__majL) Object.keys(window.__majL).forEach(t => document.removeEventListener(t, window.__majL[t], true));
   window.__majL = {};
   ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousedown', 'mouseup', 'click'].forEach(t => { window.__majL[t] = majH(t); document.addEventListener(t, window.__majL[t], true); });
-  const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/Changed/g, 'Modifié'], [/Removed/g, 'Supprimé'], [/Deprecated/g, 'Obsolète'], [/Updated/g, 'Mis à jour']];
+  const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé'], [/Deprecated/g, 'Obsolète'], [/Updated/g, 'Mis à jour']];
   const clean = md => {
     if (!md) return [];
     const out = [];
-    String(md).replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+    String(window.__majFr(md)).replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
       let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
       if (!l || /^[-=]{3,}$/.test(l)) return;
       const head = /^#+ /.test(l);
@@ -673,7 +784,7 @@ const build = (variables, hass) => {
     if (!e || e.loading) return `<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>`;
     if (e.err) return `<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible.</div>`;
     const ls = clean(e.text);
-    return ls.length ? ls.map(l => l.h ? `<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">${esc(l.t)}</div>` : `<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">${l.b ? '<span>•</span>' : ''}<span style="min-width:0;word-break:break-word">${esc(l.t)}</span></div>`).join('') : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`;
+    return ls.length ? ls.map(l => l.h ? `<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">${window.__majBrk(esc(l.t))}</div>` : `<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">${l.b ? '<span>•</span>' : ''}<span style="min-width:0;word-break:break-word">${window.__majBrk(esc(l.t))}</span></div>`).join('') : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`;
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -768,8 +879,9 @@ const build = (variables, hass) => {
     const a = s.attributes || {}, k = s.entity_id + '|' + a.latest_version + '|' + a.installed_version, n0 = NOTES[s.entity_id + '|' + a.latest_version];
     if (ANA[k] !== undefined) return ANA[k];
     if (!n0 || n0.loading || n0.err) return null;
-    const r = { sec: false, hot: false, fix: false }, ins = nv0(a.installed_version), vr = /\b[vV]?(\d+[.]\d+(?:[.]\d+){0,2}(?:[-+][0-9A-Za-z.]+)?)\b/g;
-    String(n0.text || '').split(String.fromCharCode(10)).forEach(l => {
+    const r = { sec: false, hot: false, fix: false, brk: false }, ins = nv0(a.installed_version), vr = /\b[vV]?(\d+[.]\d+(?:[.]\d+){0,2}(?:[-+][0-9A-Za-z.]+)?)\b/g;
+    String(window.__majFr(n0.text || '')).split(String.fromCharCode(10)).forEach(l => {
+      if (window.__majBrkRx.test(l)) r.brk = true;
       const sc0 = SEC_RX.test(l), ht = HOT_RX.test(l), rg0 = REG_RX.test(l);
       if (!sc0 && !ht && !rg0) return;
       if (sc0) r.sec = true;
@@ -831,12 +943,15 @@ const build = (variables, hass) => {
     const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
     const an = anOf(s), pre = isPre(s), sc = SCHE[id];
     const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
-    const pills = [window.__majPinBtn('upd:' + id, 'maj') + window.__majNoteBtn('upd:' + id, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.sec ? pill('Sécurité', RED, 'mdi:shield-alert-outline', 'Le changelog parle d’un correctif de sécurité.') : '', an && an.hot ? pill('Urgent', ORA, 'mdi:fire-alert', 'Le changelog signale un correctif urgent ou critique.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const rk0 = 'upd:' + id + '@' + a.latest_version, rd = window.__majRead.has(rk0);
+    const ban = (c, i2, t) => '<div style="display:flex;align-items:center;gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;white-space:nowrap;overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)">' + ic(i2, 13) + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + esc(t) + '</span></div>';
+    const bans = (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', 'Correctif de sécurité') : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', 'Correctif critique ou urgent') : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', 'Rupture de compatibilité annoncée') : '');
+    const pills = [window.__majPinBtn('upd:' + id, 'maj') + window.__majNoteBtn('upd:' + id, 'maj') + window.__majReadBtn(rk0, 'maj') + window.__majTaskBtn('upd:' + id, a.latest_version, nm, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
     const chk = prog ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
-    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + window.__majNoteHtml('upd:' + id) + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span></summary>`;
+    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + window.__majNoteHtml('upd:' + id) + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${bans || window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : ''}</summary>`;
     const feat = Number(a.supported_features || 0);
     const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
     const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
@@ -853,7 +968,7 @@ const build = (variables, hass) => {
     const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
     const det = `<div style="padding:0 0 10px 38px">${bar}${rkChips}${infos}${notes ? `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>` : ''}${acts}</div>`;
     const dtl = `<details ${OPEN[id] ? 'open' : ''}>${sum}${det}</details>`;
-    return `<div style="${i ? 'border-top:1px solid var(--divider-color);' : ''}${sel ? 'background:color-mix(in srgb, ' + GRN + ' 9%, transparent);' : ''}${window.__majPinRow(window.__majPins.has('upd:' + id))}border-left:3px solid ${kc};padding-left:8px;margin:1px 0">${dtl}</div>`;
+    return `<div style="${i ? 'border-top:1px solid var(--divider-color);' : ''}${sel ? 'background:color-mix(in srgb, ' + GRN + ' 9%, transparent);' : ''}${window.__majPinRow(window.__majPins.has('upd:' + id))}${window.__majReadRow(rd)}border-left:3px solid ${kc};padding-left:8px;margin:1px 0">${dtl}</div>`;
   };
   const RG = hass.entities || {}, DV = hass.devices || {};
   const GR = [
@@ -883,11 +998,13 @@ const build = (variables, hass) => {
   const FLT = window.__majF || 'all', SRT = window.__majS || 'grp';
   const inProg = s => ((s.attributes || {}).in_progress ? 1 : 0);
   const nmOf = s => String((s.attributes || {}).friendly_name || s.entity_id);
-  const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
+  const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.brk ? 400 : 0) + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
   const PRED = {
     all: () => true,
     pin: s => window.__majPins.has('upd:' + s.entity_id),
     maj: s => vkind(s) === 'maj',
+    brk: s => { const an2 = anOf(s); return !!(an2 && an2.brk); },
+    unread: s => !window.__majRead.has('upd:' + s.entity_id + '@' + (s.attributes || {}).latest_version),
     sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
     fix: s => { const an2 = anOf(s); return !!(an2 && an2.fix); },
     rst: s => risksOf(s).some(x => x[4]),
@@ -895,7 +1012,7 @@ const build = (variables, hass) => {
     app: s => grpOf(s) === 'app',
     sch: s => !!SCHE[s.entity_id]
   };
-  const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['maj', 'Majeures'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
+  const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['unread', 'Non lues'], ['maj', 'Majeures'], ['brk', 'Ruptures'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
   const fc = {};
   FL.forEach(f => { fc[f[0]] = list.filter(PRED[f[0]]).length; });
   const flt = PRED[FLT] ? FLT : 'all';
@@ -905,7 +1022,8 @@ const build = (variables, hass) => {
   else if (SRT === 'nom') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || nmOf(x).localeCompare(nmOf(y)));
   listF = listF.filter(s => window.__majPins.has('upd:' + s.entity_id)).concat(listF.filter(s => !window.__majPins.has('upd:' + s.entity_id)));
   const chipF = (act, k, t, on, cn) => `<span data-maj="${act}" data-mid="${k}" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${on ? '#fff' : 'var(--primary-text-color)'};background:${on ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'}">${esc(t)}${cn === undefined ? '' : ' ' + cn}</span>`;
-  const ctlHtml = n && v.show_filters !== false ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${FL.filter(f => f[0] === 'all' || fc[f[0]] || f[0] === flt).map(f => chipF('flt', f[0], f[1], flt === f[0], fc[f[0]])).join('')}</div><div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Tri</span>${[['grp', 'Catégories'], ['sev', 'Gravité'], ['rec', 'Récentes'], ['nom', 'A → Z']].map(f => chipF('srt', f[0], f[1], SRT === f[0])).join('')}</div>` : '';
+  const fltHtml = v.show_filters !== false ? FL.filter(f => !window.__majHid(v, f[0]) && (f[0] === 'all' || fc[f[0]] || f[0] === flt)).map(f => chipF('flt', f[0], f[1], flt === f[0], fc[f[0]])).join('') : '';
+  const ctlHtml = !n ? '' : (fltHtml ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${fltHtml}</div>` : '') + (window.__majShowSort(v) ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Tri</span>${[['grp', 'Catégories'], ['sev', 'Gravité'], ['rec', 'Récentes'], ['nom', 'A → Z']].map(f => chipF('srt', f[0], f[1], SRT === f[0])).join('')}</div>` : '');
   const emptyF = n && !listF.length ? `<div style="margin-top:10px;font-size:12px;color:var(--secondary-text-color)">Aucune mise à jour ne correspond à ce filtre.</div>` : '';
   const gHtml = SRT !== 'grp' ? (listF.length ? '<div style="margin-top:8px">' + listF.map((s, i) => row(s, i, true)).join('') + '</div>' : '') : GR.map(g => {
     const its = listF.filter(s => grpOf(s) === g[0]);
@@ -935,8 +1053,8 @@ const build = (variables, hass) => {
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
-  if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majEditor(sch, lab, hlp));
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();
 
@@ -1200,9 +1318,9 @@ class MajPreCard extends HTMLElement {
     if (el) el.innerHTML = this._notesHtml(it);
   }
   _clean(md) {
-    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/Changed/g, 'Modifié'], [/Removed/g, 'Supprimé']];
+    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé']];
     const out = [];
-    String(md || '').replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+    String(window.__majFr(md || '')).replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
       let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
       if (!l || /^[-=]{3,}$/.test(l)) return;
       const head = /^#+ /.test(l), bul = /^[-*+] +/.test(l0.trim());
@@ -1222,7 +1340,7 @@ class MajPreCard extends HTMLElement {
       else if (tx === undefined) body = '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible' + (c && c.err ? ' (' + e(c.err) + ')' : '') + ' : ouvre les notes complètes.</div>';
       else {
         const ls = this._clean(tx);
-        body = ls.length ? ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + e(l.t) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + e(l.t) + '</span></div>').join('') : '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+        body = ls.length ? ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + window.__majBrk(e(l.t)) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + window.__majBrk(e(l.t)) + '</span></div>').join('') : '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
       }
       return '<div style="margin-top:6px"><div style="font-size:11px;font-weight:800;color:color-mix(in srgb, ' + PU_PUR + ' 85%, var(--primary-text-color))">' + e(p.tag) + ' <span style="font-weight:600;color:var(--secondary-text-color)">· ' + dfmt(p.at) + '</span></div>' + body + '</div>';
     }).join('');
@@ -1235,7 +1353,7 @@ class MajPreCard extends HTMLElement {
   }
   _render() {
     this._thr();
-    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); }
+    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); window.__majRead.load(); window.__majTasks.load(); }
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1262,7 +1380,8 @@ class MajPreCard extends HTMLElement {
       const lab = t => '<div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin:8px 0 4px">' + e(t) + '</div>';
       const FL = [['all', 'Toutes', PU_PUR], ['pin', 'Épinglées', PU_PUR], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', Math.round(PU_REC / 864e5) + ' derniers jours', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
       const SO = [['rec', 'Récentes'], ['cat', 'Catégories'], ['typ', 'Maturité'], ['az', 'A→Z'], ['cum', 'Cumul'], ['gap', 'Écart stable']];
-      body += lab('Filtrer' + (items.length !== n ? ' · ' + items.length + ' / ' + n + ' affichées' : '')) + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.filter(x => x[0] === 'all' || x[0] === f || cnt(x[0]) > 0).map(x => chip('pf', x[0], x[1] + ' ' + cnt(x[0]), f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], PU_BLU)).join('') + '</div>';
+      const fh = this._c.show_filters !== false ? FL.filter(x => !window.__majHid(this._c, x[0]) && (x[0] === 'all' || x[0] === f || cnt(x[0]) > 0)).map(x => chip('pf', x[0], x[1] + ' ' + cnt(x[0]), f === x[0], x[2])).join('') : '';
+      body += (fh ? lab('Filtrer' + (items.length !== n ? ' · ' + items.length + ' / ' + n + ' affichées' : '')) + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + fh + '</div>' : '') + (window.__majShowSort(this._c) ? lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], PU_BLU)).join('') + '</div>' : '');
     }
     if (!items.length && n) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Aucune pré-version ne correspond à ce filtre.</div>';
     let lastG = null;
@@ -1272,8 +1391,9 @@ class MajPreCard extends HTMLElement {
       if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
       const canInst = (it.feat & 2) && !it.prog;
       const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majNoteHtml('repo:' + it.full) + '</div>';
-      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
+      const rk0 = 'pre:' + it.full + '@' + it.tag;
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majReadBtn(rk0) + window.__majTaskBtn('repo:' + it.full, it.tag, it.name) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majNoteHtml('repo:' + it.full) + window.__majTaskHtml('repo:' + it.full) + '</div>';
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + window.__majReadRow(window.__majRead.has(rk0)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
         + '<span style="flex:none;padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mx(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span>'
@@ -1295,6 +1415,9 @@ class MajPreCard extends HTMLElement {
     const it = id ? this._items().filter(x => x.id === id)[0] : null;
     if (a === 'pin') { window.__majPins.toggle(k); return; }
     if (a === 'note') { window.__majUN.edit(k); return; }
+    if (a === 'read') { window.__majRead.toggle(k); return; }
+    if (a === 'task') { window.__majTasks.edit(k, t.getAttribute('data-ver'), t.getAttribute('data-nm')); return; }
+    if (a === 'tdone') { window.__majTasks.done(k); return; }
     if (a === 'tog') {
       const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
       if (!b) return;
@@ -1327,7 +1450,7 @@ if (!customElements.get('maj-prerelease-card')) customElements.define('maj-prere
 
 (() => {
   const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
-  if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majEditor(sch, lab, hlp));
+  if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'maj', label: 'Majeures' }, { value: 'min', label: 'Mineures' }, { value: 'pat', label: 'Patch' }, { value: 'unk', label: 'Build' }, { value: 'rc', label: 'RC' }, { value: 'beta', label: 'Bêta' }, { value: 'alpha', label: 'Alpha' }, { value: 'dev', label: 'Dev' }, { value: 'rec', label: 'Récentes' }, { value: 'multi', label: 'Plusieurs pré-versions' }, { value: 'old', label: 'Stable périmée' }], true));
   MajPreCard.getConfigElement = () => document.createElement('maj-prerelease-card-editor');
 })();
 
@@ -1423,8 +1546,9 @@ class MajForkCard extends HTMLElement {
     this._thr();
     const rows = this._rows || [], now = Date.now();
     const ts = r => Date.parse(r.last_updated || '') || 0;
-    const dom = {}, fil = {};
+    const dom = {}, fil = {}, inst = {};
     rows.forEach(r => {
+      if (r.installed && r.full_name) inst[String(r.full_name).toLowerCase()] = 1;
       if (r.domain) (dom[r.domain] = dom[r.domain] || []).push(r);
       if (r.file_name && !MF_GEN.test(r.file_name)) (fil[r.file_name] = fil[r.file_name] || []).push(r);
     });
@@ -1438,6 +1562,7 @@ class MajForkCard extends HTMLElement {
       const s = this._st.repos[r.full_name];
       const fa = ((s && s.forks) || []).filter(x => now - x.at <= MF_6M), forks = fa.filter(x => x.ahead >= MF_MIN), pend = fa.slice(0, 3).filter(x => x.ahead === undefined).length;
       const last = Math.max(alts.length ? alts[0].at : 0, forks.length ? forks[0].at : 0);
+      forks.forEach(x => { x.inst = !!inst[String(x.full).toLowerCase()]; });
       return { full: r.full_name, name: r.name || r.full_name, cat: r.category, at: t, stars: r.stars || 0, alts: alts, forks: forks, pend: pend, last: last, ok: !!s };
     });
   }
@@ -1500,7 +1625,7 @@ class MajForkCard extends HTMLElement {
   }
   _render() {
     this._thr();
-    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); }
+    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majInfo.load(); window.__majRead.load(); window.__majTasks.load(); }
     if (!this._root || this._bg) return;
     const e = this._esc.bind(this);
     const mx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -1529,23 +1654,34 @@ class MajForkCard extends HTMLElement {
     if (all.length) {
       const FL = [['rel', 'Avec relève', MF_TEAL], ['pin', 'Épinglés', MF_PUR], ['arc', 'Archivés', MF_RED], ['all', 'Tous', MF_GRY], ['mkt', 'Marketplace', MF_TEAL], ['frk', 'Forks GitHub', MF_PUR], ['old', '+1 an', MF_RED]];
       const SO = [['age', 'Plus anciens'], ['star', 'Étoiles'], ['rel', 'Relève récente']];
-      body += lab('Filtrer') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + FL.map(x => chip('pf', x[0], x[1] + ' ' + all.filter(MF_FLT[x[0]]).length, f === x[0], x[2])).join('') + '</div>' + lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], MF_BLU)).join('') + '</div>';
+      const fh = this._c.show_filters !== false ? FL.filter(x => !window.__majHid(this._c, x[0])).map(x => chip('pf', x[0], x[1] + ' ' + all.filter(MF_FLT[x[0]]).length, f === x[0], x[2])).join('') : '';
+      body += (fh ? lab('Filtrer') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + fh + '</div>' : '') + (window.__majShowSort(this._c) ? lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], MF_BLU)).join('') + '</div>' : '');
     }
     if (!this._busy && !this._err && !items.length) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">' + (all.length ? 'Rien pour ce filtre.' : 'Aucun projet installé sans mise à jour depuis 6 mois.') + '</div>';
     const CI = { plugin: 'mdi:puzzle-outline', integration: 'mdi:cube-outline', theme: 'mdi:palette-outline' };
     items.forEach((it, i) => {
       const op = !!this._open[it.full], months = Math.floor((now - it.at) / 2629800000), ac = months >= 12 ? MF_RED : MF_AMB, rel = it.alts.length || it.forks.length;
       const rc = rel ? MF_TEAL : MF_GRY;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + window.__majNoteHtml('repo:' + it.full) + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majReadBtn('aband:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.concat(it.forks).some(x => x.inst) ? pill(it.alts.concat(it.forks).filter(x => x.inst).length + ' relève installée', MF_GRN, 'mdi:check-circle') : '') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + window.__majNoteHtml('repo:' + it.full) + '</div>';
       let det = '';
-      if (it.alts.length) det += lab('Dans le marketplace') + it.alts.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">mis à jour ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.inst ? ' · déjà installé' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
+      const okB = '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;margin-left:4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;vertical-align:1px;white-space:nowrap;color:var(--card-background-color, #fff);background:' + MF_GRN + '">' + ic('mdi:check-circle', 11) + 'Installé</span>';
+      const relRow = (a, inf, inst) => '<div style="display:flex;align-items:center;gap:8px;padding:4px 6px;margin:2px 0;border-radius:8px;' + (inst ? 'background:color-mix(in srgb, ' + MF_GRN + ' 10%, transparent);border-left:3px solid ' + MF_GRN : 'border-left:3px solid transparent') + '"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + (inst ? okB : '') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + inf + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>';
+      const altInf = a => 'mis à jour ' + dfmt(a.at) + ' · ★ ' + a.stars;
+      const frkInf = a => 'poussé ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.ahead > 0 ? ' · +' + a.ahead + ' commit' + (a.ahead > 1 ? 's' : '') + ' d’avance' : '') + (a.ahead === null ? ' · comparaison impossible' : '');
+      const sub2 = t => '<div style="font-size:10px;font-weight:700;color:var(--secondary-text-color);margin:4px 0 0 2px">' + e(t) + '</div>';
+      const grp = (title, arr, inf) => {
+        if (!arr.length) return '';
+        const yes = arr.filter(a => a.inst), no = arr.filter(a => !a.inst);
+        return lab(title) + (yes.length ? sub2('Déjà installé' + (yes.length > 1 ? 's' : '') + ' chez toi · ' + yes.length) + yes.map(a => relRow(a, inf(a), true)).join('') : '') + (no.length ? (yes.length ? sub2('Pas installé' + (no.length > 1 ? 's' : '') + ' · ' + no.length) : '') + no.map(a => relRow(a, inf(a), false)).join('') : '');
+      };
+      det += grp('Dans le marketplace', it.alts, altInf);
       if (it.forks.length) {
         const sv = this._st.repos[it.full], fk = (sv && sv.forks) || [];
-        det += lab('Forks avec ' + MF_MIN + ' commits d’avance ou plus') + it.forks.map(a => '<div style="display:flex;align-items:center;gap:8px;padding:3px 0"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">poussé ' + dfmt(a.at) + ' · ★ ' + a.stars + (a.ahead > 0 ? ' · +' + a.ahead + ' commit' + (a.ahead > 1 ? 's' : '') + ' d’avance' : '') + (a.ahead === null ? ' · comparaison impossible' : '') + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>').join('');
+        det += grp('Forks avec ' + MF_MIN + ' commits d’avance ou plus', it.forks, frkInf);
         if (fk.slice(0, 3).some(x => x.ahead === undefined)) det += '<div style="margin-top:6px">' + btn('cmp', this._cl ? '…' : 'Vérifier l’avance des forks', 'mdi:source-branch-check', MF_PUR, 'data-k="' + e(it.full) + '"') + '</div>';
       }
       if (!det) det = '<div style="font-size:11.5px;color:var(--secondary-text-color);padding:4px 0">Aucune relève trouvée' + (it.pend ? ' pour l’instant (' + it.pend + ' fork' + (it.pend > 1 ? 's' : '') + ' en cours de vérification)' : (it.ok ? '' : ' pour l’instant (forks pas encore analysés)')) + '.</div>';
-      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + rc + ';padding-left:8px;' + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + rc + ';padding-left:8px;' + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + window.__majReadRow(window.__majRead.has('aband:' + it.full)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.full) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(rc, CI[it.cat] || 'mdi:package-variant', 28)
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.full) + ' · ★ ' + it.stars + ' · ' + dfmt(it.at) + '</div>' + pills + '</div>'
         + '<span style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
@@ -1559,6 +1695,7 @@ class MajForkCard extends HTMLElement {
     const a = t.getAttribute('data-act'), v = t.getAttribute('data-v'), k = t.getAttribute('data-k');
     if (a === 'pin') { window.__majPins.toggle(k); return; }
     if (a === 'note') { window.__majUN.edit(k); return; }
+    if (a === 'read') { window.__majRead.toggle(k); return; }
     if (a === 'tog') { this._open[k] = !this._open[k]; this._render(); }
     else if (a === 'pf' || a === 'ps') {
       if (a === 'pf') this._f = v; else this._s = v;
@@ -1574,7 +1711,7 @@ if (!customElements.get('maj-fork-card')) customElements.define('maj-fork-card',
 
 (() => {
   const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "inactive_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "min_commits", "selector": {"number": {"min": 1, "max": 50, "mode": "box", "unit_of_measurement": "commits"}}, "default": 3}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rel", "label": "Avec relève"}, {"value": "all", "label": "Tous"}, {"value": "mkt", "label": "Marketplace"}, {"value": "frk", "label": "Forks GitHub"}, {"value": "old", "label": "+1 an"}]}}, "default": "rel"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "age", "label": "Plus anciens"}, {"value": "star", "label": "Étoiles"}, {"value": "rel", "label": "Relève la plus récente"}]}}, "default": "age"}], lab = {"title": "Titre", "inactive_months": "Inactif depuis plus de", "min_commits": "Commits d’avance minimum d’un fork", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement"}, hlp = {"min_commits": "Écarte les forks qui ne modifient presque rien", "inactive_months": "Un élément sans mise à jour depuis ce délai est considéré abandonné"};
-  if (!customElements.get('maj-fork-card-editor')) customElements.define('maj-fork-card-editor', window.__majEditor(sch, lab, hlp));
+  if (!customElements.get('maj-fork-card-editor')) customElements.define('maj-fork-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'rel', label: 'Avec relève' }, { value: 'pin', label: 'Épinglés' }, { value: 'arc', label: 'Archivés' }, { value: 'all', label: 'Tous' }, { value: 'mkt', label: 'Marketplace' }, { value: 'frk', label: 'Forks GitHub' }, { value: 'old', label: '+1 an' }], true));
   MajForkCard.getConfigElement = () => document.createElement('maj-fork-card-editor');
 })();
 
@@ -1816,9 +1953,9 @@ class MajHistoCard extends HTMLElement {
   }
   _esc(x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
   _clean(md) {
-    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Breaking changes?/gi, 'Changements majeurs'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs']];
+    const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs']];
     const out = [];
-    String(md || '').replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
+    String(window.__majFr(md || '')).replace(/<!--[^]*?-->/g, '').split(String.fromCharCode(10)).forEach(l0 => {
       let l = l0.replace(/![[][^[]*](?:[(][^)]*[)])/g, '').replace(/[[]([^[]*)](?:[(][^)]*[)])/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/https?:[/][/][^ ]*/g, '').trim();
       if (!l || /^[-=]{3,}$/.test(l)) return;
       const head = /^#+ /.test(l), bul = /^[-*+] +/.test(l0.trim());
@@ -1835,7 +1972,7 @@ class MajHistoCard extends HTMLElement {
     const ls = this._clean(n.text);
     if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
     this._hw = {};
-    const bodyH = ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + this._hl(l.t) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + this._hl(l.t) + '</span></div>').join('');
+    const bodyH = ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + window.__majBrk(this._hl(l.t)) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + window.__majBrk(this._hl(l.t)) + '</span></div>').join('');
     return this._hwHtml() + bodyH;
   }
   async _loadNotes(ev) {
@@ -1919,7 +2056,7 @@ class MajHistoCard extends HTMLElement {
     const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = (evs || []).filter(x => !x.dock && x.fail).length, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
     const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => !x.dock && !x.fail && !x.auto).length };
     const sum = [cnt.pin ? cnt.pin + ' épinglée' + (cnt.pin > 1 ? 's' : '') : '', nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
-    const chipsF = n ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk ? [['dk', 'Dockhand']] : []).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
+    const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk ? [['dk', 'Dockhand']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
     const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (n ? n + ' installée' + (n > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || cnt.dk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', cnt.dk ? cnt.dk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (n ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + n + '</span>' : '') + '</div>' + chipsF;
     let body = '';
     if (this._err) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Erreur de lecture de l’historique : ' + e(this._err) + '</div>';
@@ -1985,7 +2122,7 @@ if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card
 
 (() => {
   const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}], lab = {"title": "Titre", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
-  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majEditor(sch, lab, hlp));
+  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
 
@@ -2098,6 +2235,7 @@ class MajDeprecCard extends HTMLElement {
   }
   _render() {
     if (!this._hass) return;
+    window.__majRead.subs.add(this); window.__majRead.load();
     const e = this._esc.bind(this), mx = this._mix.bind(this), ic = this._ic.bind(this);
     const BOX = 'border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)';
     const items = this._data ? this._items() : [];
@@ -2112,13 +2250,14 @@ class MajDeprecCard extends HTMLElement {
     const sub = !this._data ? 'Lecture du journal et des réparations…' : (items.length ? items.length + ' dépréciation' + (items.length > 1 ? 's' : '') + ' · ' + mine + ' à corriger chez toi · ' + theirs + ' côté auteur' : 'Aucune dépréciation détectée');
     let body = '<div style="display:flex;align-items:center;gap:10px"><span style="width:34px;height:34px;border-radius:17px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c0 + ' 16%, transparent);color:' + mx(c0) + '">' + ic('spook:shape-clock', 20) + '</span><div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Dépréciations') + '</div><div style="font-size:12px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(sub) + '</div></div>' + btn('rf', this._loading ? '…' : 'Actualiser', 'mdi:refresh', MD_BLU) + '</div>';
     if (items.length) body += '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px">' + (cnt.u ? chip(cnt.u + ' urgente' + (cnt.u > 1 ? 's' : '') + ' (≤ 3 mois)', MD_RED) : '') + (cnt.p ? chip(cnt.p + ' à prévoir (≤ 7 mois)', MD_AMB) : '') + (cnt.l ? chip(cnt.l + ' plus tard', MD_BLU) : '') + '</div>';
-    if (items.length) body += '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">' + ['upd', 'aut', 'sig', 'cfg', 'gui', 'man'].filter(k => ftc[k]).map(k => { const f = MD_FIX[k], on = FT === k; return '<span data-act="ft" data-f="' + (on ? '' : k) + '" title="' + e(f[3]) + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:3px;padding:2px 9px 2px 6px;border-radius:12px;font-size:11px;font-weight:800;color:' + (on ? '#fff' : mx(f[1])) + ';background:' + (on ? f[1] : 'color-mix(in srgb, ' + f[1] + ' 16%, transparent)') + '">' + ic(f[2], 13) + e(f[0]) + ' ' + ftc[k] + '</span>'; }).join('') + '</div>';
+    if (items.length && this._c.show_filters !== false) body += '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:6px">' + ['upd', 'aut', 'sig', 'cfg', 'gui', 'man'].filter(k => ftc[k] && !window.__majHid(this._c, k)).map(k => { const f = MD_FIX[k], on = FT === k; return '<span data-act="ft" data-f="' + (on ? '' : k) + '" title="' + e(f[3]) + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:3px;padding:2px 9px 2px 6px;border-radius:12px;font-size:11px;font-weight:800;color:' + (on ? '#fff' : mx(f[1])) + ';background:' + (on ? f[1] : 'color-mix(in srgb, ' + f[1] + ' 16%, transparent)') + '">' + ic(f[2], 13) + e(f[0]) + ' ' + ftc[k] + '</span>'; }).join('') + '</div>';
     if (this._data && this._data.err.length) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Lecture partielle : ' + e(this._data.err.join(' · ')) + '</div>';
     const KL = { custom: ['Intégration personnalisée', 'mdi:puzzle-outline'], config: ['Ta configuration', 'mdi:file-cog-outline'], rep: ['Réparation Home Assistant', 'mdi:wrench-outline'] };
     shown.forEach((g, i) => {
       const u = this._urg(g), kl = KL[g.kind], op = !!this._open[g.key];
       const fk = MD_FIX[this._fix(g)];
-      const fxb = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px"><span title="' + e(fk[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:' + mx(fk[1]) + ';background:color-mix(in srgb, ' + fk[1] + ' 16%, transparent)">' + ic(fk[2], 11) + e(fk[0]) + '</span>' + (ig(g) ? '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)">Ignorée</span>' : '') + '</div>';
+      const rk0 = 'dep:' + g.key + '@' + (g.dl ? g.dl.v : '');
+      const fxb = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majReadBtn(rk0) + '<span title="' + e(fk[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:' + mx(fk[1]) + ';background:color-mix(in srgb, ' + fk[1] + ' 16%, transparent)">' + ic(fk[2], 11) + e(fk[0]) + '</span>' + (ig(g) ? '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)">Ignorée</span>' : '') + '</div>';
       const when = g.dl ? MD_FR[g.dl.m - 1] + ' ' + g.dl.y + (g.mo <= 0 ? ' · échéance atteinte' : ' · dans ' + g.mo + ' mois') : '';
       let st = '', stc = MD_GRY;
       if (g.kind === 'custom') {
@@ -2130,7 +2269,7 @@ class MajDeprecCard extends HTMLElement {
       else { st = ig(g) ? 'Réparation ignorée : à traiter avant l’échéance.' : 'Réparation ouverte.'; stc = ig(g) ? MD_AMB : MD_RED; }
       const hint = g.hints.filter(x => x).map(x => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0">' + e(x) + '</div>').join('');
       const acts = (g.url ? btn('open', g.kind === 'custom' ? 'Signaler à l’auteur' : 'En savoir plus', 'mdi:open-in-new', MD_BLU, 'data-url="' + e(g.url) + '"') : '') + (g.upd ? btn('info', 'Mise à jour', 'mdi:package-up', MD_GRN, 'data-id="' + e(g.upd.entity_id) + '"') : '') + (g.rep ? btn('ig', ig(g) ? 'Réactiver' : 'Ignorer', ig(g) ? 'mdi:wrench-outline' : 'spook:wrench-off', MD_GRY, 'data-dom="' + e(g.rep.domain) + '" data-iss="' + e(g.rep.issue_id) + '" data-on="' + (ig(g) ? 0 : 1) + '"') + btn('nav', 'Réparations', 'mdi:wrench-outline', MD_BLU, 'data-url="/config/repairs"') : '');
-      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + u.c + ';padding-left:8px;margin-top:' + (i ? '1px' : '8px') + '">'
+      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + u.c + ';padding-left:8px;' + window.__majReadRow(window.__majRead.has(rk0)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(g.key) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">'
         + '<span style="width:28px;height:28px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + u.c + ' 16%, transparent);color:' + mx(u.c) + '">' + ic(kl[1], 16) + '</span>'
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(g.kind === 'rep' ? g.whats[0] : g.who) + (ig(g) ? ' <span style="font-weight:600;color:var(--secondary-text-color)">(ignorée)</span>' : '') + '</div>'
@@ -2152,6 +2291,7 @@ class MajDeprecCard extends HTMLElement {
     const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!t) return;
     const a = t.getAttribute('data-act');
+    if (a === 'read') { window.__majRead.toggle(t.getAttribute('data-k')); return; }
     if (a === 'tog') {
       const k = t.getAttribute('data-k'), b = Array.prototype.filter.call(this.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
       if (!b) return;
@@ -2174,7 +2314,7 @@ if (!customElements.get('maj-deprec-card')) customElements.define('maj-deprec-ca
 
 (() => {
   const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "", "label": "Tous"}, {"value": "upd", "label": "Mettre à jour"}, {"value": "aut", "label": "Attendre l’auteur"}, {"value": "sig", "label": "Signaler à l’auteur"}, {"value": "cfg", "label": "À modifier chez toi"}, {"value": "gui", "label": "Réparation guidée"}, {"value": "man", "label": "Réparation à faire"}]}}, "default": ""}], lab = {"title": "Titre", "default_filter": "Correctif affiché au chargement"}, hlp = {"default_filter": "Ignoré si aucun élément ne correspond"};
-  if (!customElements.get('maj-deprec-card-editor')) customElements.define('maj-deprec-card-editor', window.__majEditor(sch, lab, hlp));
+  if (!customElements.get('maj-deprec-card-editor')) customElements.define('maj-deprec-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'upd', label: 'Mettre à jour' }, { value: 'aut', label: 'Attendre l’auteur' }, { value: 'sig', label: 'Signaler à l’auteur' }, { value: 'cfg', label: 'À modifier chez toi' }, { value: 'gui', label: 'Réparation guidée' }, { value: 'man', label: 'Réparation à faire' }], false));
   MajDeprecCard.getConfigElement = () => document.createElement('maj-deprec-card-editor');
 })();
 
@@ -2277,7 +2417,7 @@ class MajTrendsCard extends HTMLElement {
   }
   _data() {
     const P = window.__majPins || { s: {} }, N = window.__majUN || { s: {} };
-    return this._lab('Données') + '<div style="font-size:12px;color:var(--secondary-text-color);margin-bottom:6px">' + Object.keys(P.s).length + ' épingle' + (Object.keys(P.s).length > 1 ? 's' : '') + ' · ' + Object.keys(N.s).length + ' note' + (Object.keys(N.s).length > 1 ? 's' : '') + '. L’export contient aussi l’historique et les tendances.</div>'
+    return this._lab('Données') + '<div style="font-size:12px;color:var(--secondary-text-color);margin-bottom:6px">' + Object.keys(P.s).length + ' épingle' + (Object.keys(P.s).length > 1 ? 's' : '') + ' · ' + Object.keys(N.s).length + ' note' + (Object.keys(N.s).length > 1 ? 's' : '') + '. L’export contient aussi les « lu », les tâches, l’historique et les tendances.</div>'
       + '<div style="display:flex;flex-wrap:wrap;gap:6px">' + this._btn('exp', 'Exporter', 'mdi:file-export', MT.BLU) + this._btn('imp', 'Importer', 'mdi:file-import', MT.TEAL) + '</div>'
       + (this._imp ? '<div style="margin-top:8px;padding:8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:11.5px;margin-bottom:6px">Choisis un fichier d’export ou colle son contenu :</div><input data-f="file" type="file" accept=".json,application/json" style="max-width:100%;font-size:11.5px"><textarea data-f="txt" rows="3" placeholder="Contenu JSON" style="width:100%;box-sizing:border-box;margin-top:6px;font-size:11px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color)"></textarea><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + this._btn('impgo', 'Fusionner', 'mdi:file-import', MT.GRN, 'data-m="merge"') + this._btn('impgo', 'Remplacer', 'mdi:file-import', MT.RED, 'data-m="replace"') + '</div></div>' : '');
   }
@@ -2347,6 +2487,91 @@ if (!customElements.get('maj-trends-card')) customElements.define('maj-trends-ca
 
 window.customCards = window.customCards || [];
 window.customCards.push({ type: 'maj-trends-card', name: 'Tendances et données', description: 'Historique long des mises à jour, tendances des dépôts, quota GitHub, export et import des données' });
+
+}
+
+
+/* ===== tâches ===== */
+{
+const MK = { VIO: 'hsl(262, 60%, 58%)', GRN: 'hsl(135, 55%, 42%)', AMB: 'hsl(38, 95%, 50%)', BLU: 'hsl(205, 85%, 55%)', GRY: 'hsl(220, 10%, 55%)', RED: 'hsl(6, 85%, 56%)' };
+class MajTasksCard extends HTMLElement {
+  setConfig(c) {
+    this._c = c || {};
+    if (this._f === undefined) this._f = ['open', 'done', 'all'].indexOf(this._c.default_filter) >= 0 ? this._c.default_filter : 'open';
+    if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
+    this._render();
+  }
+  getCardSize() { return 3; }
+  static getStubConfig() { return {}; }
+  set hass(h) { const first = !this._hass; this._hass = h; if (first || Date.now() - (this._t || 0) > 10000) { this._t = Date.now(); this._render(); } }
+  _esc(x) { return window.__majE(x); }
+  _status(x) {
+    const h = this._hass;
+    if (!h || x.k.indexOf('upd:') !== 0) return x.k.indexOf('repo:') === 0 ? ['Pré-version', MK.VIO] : null;
+    const st = h.states[x.k.slice(4)], a = (st && st.attributes) || {};
+    const n = v => String(v == null ? '' : v).replace(/^[vV]/, '');
+    if (!st) return ['Entité absente', MK.GRY];
+    if (x.ver && n(a.installed_version) === n(x.ver)) return ['Version installée', MK.GRN];
+    if (x.ver && n(a.latest_version) === n(x.ver)) return [st.state === 'on' ? 'À installer' : 'Disponible', MK.AMB];
+    return ['Autre version installée : ' + (a.installed_version || '?'), MK.GRY];
+  }
+  _render() {
+    if (!this._root) return;
+    const T = window.__majTasks, P = window.__majPins;
+    T.subs.add(this); P.subs.add(this); P.load(); T.load();
+    const e = this._esc.bind(this), c = this._c || {};
+    const mx = col => 'color-mix(in srgb, ' + col + ' 85%, var(--primary-text-color))';
+    const ic = (i, z) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-size:' + z + 'px;width:' + z + 'px;height:' + z + 'px"></ha-icon>';
+    const all = T.list(), open = all.filter(x => !x.done), done = all.filter(x => x.done);
+    const F = this._f, shown = F === 'done' ? done : (F === 'all' ? all : open);
+    const chip = (t, col) => '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(col) + ';background:color-mix(in srgb, ' + col + ' 16%, transparent)">' + e(t) + '</span>';
+    const FL = [['open', 'En cours', open.length], ['done', 'Terminées', done.length], ['all', 'Toutes', all.length]].filter(f => !window.__majHid(c, f[0]));
+    const flt = c.show_filters !== false && all.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + FL.map(f => '<span data-act="f" data-v="' + f[0] + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? MK.VIO : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + f[2] + '</span>').join('') + '</div>' : '';
+    const groups = {};
+    shown.forEach(x => { (groups[x.k] = groups[x.k] || []).push(x); });
+    const keys = Object.keys(groups).sort((a, b) => (P.has(b) ? 1 : 0) - (P.has(a) ? 1 : 0) || String(groups[a][0].name || a).localeCompare(String(groups[b][0].name || b)));
+    let body = '';
+    keys.forEach((k, gi) => {
+      const ts = groups[k].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || a.at - b.at);
+      const nm = ts[0].name || k.replace(/^(upd|repo):/, '');
+      body += '<div style="' + (gi ? 'border-top:1px solid var(--divider-color);' : '') + 'padding:8px 0 6px">'
+        + '<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + '<span style="color:' + mx(k.indexOf('upd:') === 0 ? MK.AMB : MK.VIO) + ';display:flex">' + ic(k.indexOf('upd:') === 0 ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(nm) + '</span></div>'
+        + ts.map(x => {
+          const st = this._status(x), V = x.done ? MK.GRY : MK.VIO;
+          return '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;padding:4px 6px 4px 4px;border-radius:8px;border-left:3px solid ' + V + ';background:color-mix(in srgb, ' + V + ' 7%, transparent)' + (x.done ? ';opacity:.6' : '') + '">'
+            + '<span data-act="done" data-k="' + e(x.id) + '" style="flex:none;cursor:pointer;touch-action:manipulation;margin-top:1px;width:18px;height:18px;border-radius:5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ' + V + ';background:' + (x.done ? V : 'transparent') + '">' + (x.done ? ic('mdi:check', 13) : '') + '</span>'
+            + '<div style="flex:1;min-width:0"><div style="font-size:12px;line-height:1.35;color:var(--primary-text-color);white-space:pre-wrap;word-break:break-word' + (x.done ? ';text-decoration:line-through' : '') + '">' + e(x.txt) + '</div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div></div>'
+            + '<span data-act="del" data-k="' + e(x.id) + '" title="Supprimer" style="flex:none;cursor:pointer;touch-action:manipulation;color:var(--secondary-text-color);display:flex;padding:2px">' + ic('mdi:delete-outline', 17) + '</span></div>';
+        }).join('') + '</div>';
+    });
+    if (!shown.length) body = '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">' + (all.length ? 'Rien dans ce filtre.' : 'Aucune tâche. Ajoute-en une depuis une mise à jour ou une pré-version avec le bouton ' + '<span style="display:inline-flex;vertical-align:-3px">' + ic('mdi:clipboard-check-outline', 14) + '</span>.') + '</div>';
+    const c0 = open.length ? MK.VIO : MK.GRN;
+    const head = '<div style="display:flex;align-items:center;gap:10px"><span style="width:34px;height:34px;border-radius:17px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + c0 + ' 16%, transparent);color:' + mx(c0) + '">' + ic('mdi:clipboard-check-multiple-outline', 20) + '</span><div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + e(c.title || 'Tâches des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (all.length ? open.length + ' en cours · ' + done.length + ' terminée' + (done.length > 1 ? 's' : '') : 'Aucune tâche') + '</div></div>' + (open.length ? '<span style="font-size:22px;font-weight:800;color:' + mx(c0) + '">' + open.length + '</span>' : '') + '</div>';
+    const clr = done.length && c.show_clear !== false ? '<div style="display:flex;justify-content:flex-end;margin-top:4px"><span data-act="clr" style="cursor:pointer;user-select:none;touch-action:manipulation;font-size:11.5px;font-weight:800;padding:3px 8px;color:' + mx(MK.BLU) + '">Effacer les tâches terminées</span></div>' : '';
+    this._root.innerHTML = '<div style="border-radius:14px;padding:10px 12px;background:color-mix(in srgb, var(--primary-text-color) 5%, var(--card-background-color));border:1px solid var(--divider-color)">' + head + flt + '<div style="margin-top:4px">' + body + '</div>' + clr + '</div>';
+  }
+  _click(ev) {
+    const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+    if (!t) return;
+    const a = t.getAttribute('data-act'), k = t.getAttribute('data-k'), T = window.__majTasks;
+    if (a === 'f') { this._f = t.getAttribute('data-v'); this._render(); }
+    else if (a === 'done') T.done(k);
+    else if (a === 'del') { if (window.confirm('Supprimer cette tâche ?')) T.del(k); }
+    else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.save(); } }
+  }
+}
+if (!customElements.get('maj-tasks-card')) customElements.define('maj-tasks-card', MajTasksCard);
+
+(() => {
+  const sch = [{ name: 'title', selector: { text: {} } }, { name: 'default_filter', selector: { select: { mode: 'dropdown', options: [{ value: 'open', label: 'En cours' }, { value: 'done', label: 'Terminées' }, { value: 'all', label: 'Toutes' }] } }, default: 'open' }, { name: 'show_clear', selector: { boolean: {} }, default: true }];
+  const lab = { title: 'Titre', default_filter: 'Filtre au chargement', show_clear: 'Bouton « Effacer les tâches terminées »' }, hlp = { title: 'Laisser vide pour « Tâches des mises à jour »' };
+  if (!customElements.get('maj-tasks-card-editor')) customElements.define('maj-tasks-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'open', label: 'En cours' }, { value: 'done', label: 'Terminées' }, { value: 'all', label: 'Toutes' }], false));
+  MajTasksCard.getConfigElement = () => document.createElement('maj-tasks-card-editor');
+})();
+
+window.customCards = window.customCards || [];
+window.customCards.push({ type: 'maj-tasks-card', name: 'Tâches des mises à jour', description: 'Résumé des tâches liées à une version de mise à jour ou de pré-version' });
 
 }
 

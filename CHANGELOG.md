@@ -2,8 +2,21 @@
 
 ## Non publié
 
+### Nouveau
+- **Lu** : un bouton œil sur chaque ligne des cartes Mises à jour, Pré-versions, Projets abandonnés et Dépréciations grise la ligne. Pour une mise à jour en attente, il la déclare aussi « prête maintenant » dans Update Manager pour qu'elle soit installée sans attendre son délai. Nouveau filtre « Non lues » dans Mises à jour.
+- **Tâches liées à une version** : bouton presse-papiers sur les mises à jour et les pré-versions, tâches affichées sous la ligne, et nouvelle carte **Tâches des mises à jour** (`custom:maj-tasks-card`) qui les résume avec l'état de la version visée.
+- **En-tête** : petit graphique des requêtes GitHub utilisées sur 24 h dans la pastille GitHub, avec le chiffre en plus petit. L'intégration renvoie les 48 derniers relevés de quota dans `maj_watch/status`.
+- **Filtres au choix par carte** : chaque carte qui a des filtres propose dans son éditeur « Afficher les filtres », « Afficher le tri » et une liste de cases « Filtres à masquer », réglables carte par carte et filtre par filtre.
+- **Projets abandonnés** : dans les relèves trouvées, les alternatives et forks déjà installés chez toi sont séparés des autres, surlignés en vert avec une pastille « Installé », et comptés dans une puce « relève installée ».
+- Export et import : les « lu » et les tâches sont inclus.
+
 ### Modifié
+- **Alertes en bandeaux** : dans Mises à jour, « Sécurité », « Urgent » et « Rupture annoncée » ne sont plus des pastilles mais des bandeaux d'une ligne sous l'élément.
 - **Épingles plus visibles** dans les cartes Mises à jour, Pré-versions et Projets abandonnés : un élément épinglé affiche une pastille pleine « Épinglé » à la couleur principale du thème, et sa ligne est teintée et encadrée. Le bouton pour épingler est cerclé au lieu d'être une icône grise. Dans l'Historique, le repère d'épingle devient une pastille pleine.
+- Mises à jour : `show_filters` ne masque plus que les filtres ; le tri a sa propre option `show_sort` (s'il n'est pas réglé, il suit `show_filters` comme avant).
+
+### Corrigé
+- Les fonctions annoncées en 1.2 n'étaient pas branchées dans les cartes : partie française seule des changelogs, mot « breaking change » surligné en rouge, « Breaking changes » laissé tel quel, filtre et alerte « Ruptures ». C'est maintenant le cas dans Mises à jour, Pré-versions et Historique.
 
 ## 1.2
 
