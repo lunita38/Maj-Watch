@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Corrigé
+- Les « lu » (et aussi épingles, notes et tâches) pouvaient disparaître : chaque appareil réenregistrait toute la liste qu'il avait chargée à l'ouverture, ce qui effaçait ce qu'un autre appareil (ou un autre onglet resté ouvert) avait ajouté entre-temps. Chaque action n'envoie plus que l'élément modifié (nouvelle commande `maj_watch/kv_patch`), et les cartes relisent ces données toutes les minutes au plus.
+
 ## 1.3
 
 ### Nouveau

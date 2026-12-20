@@ -27,6 +27,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_status)
     websocket_api.async_register_command(hass, ws_kv_get)
     websocket_api.async_register_command(hass, ws_kv_set)
+    websocket_api.async_register_command(hass, ws_kv_patch)
     websocket_api.async_register_command(hass, ws_repo_info)
     websocket_api.async_register_command(hass, ws_insights)
     websocket_api.async_register_command(hass, ws_export)
@@ -102,6 +103,39 @@ async def ws_kv_set(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         connection.send_error(msg["id"], "too_large", "Donnée trop volumineuse")
         return
     connection.send_result(msg["id"], {"ok": True})
+
+
+PATCH_FIELDS = {"majpins": "p", "majnotes": "n", "majread": "r", "majtasks": "t"}
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "maj_watch/kv_patch",
+        vol.Required("key"): vol.In(tuple(PATCH_FIELDS)),
+        vol.Optional("set", default={}): dict,
+        vol.Optional("delete", default=[]): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_kv_patch(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Modifie quelques éléments d'une donnée sans écraser ce que les autres appareils ont ajouté."""
+    entry = _entry(hass)
+    if entry is None:
+        connection.send_error(msg["id"], "not_loaded", "MAJ Watch n'est pas chargée")
+        return
+    kv, field = entry.runtime_data.kv, PATCH_FIELDS[msg["key"]]
+    cur = kv.get(msg["key"])
+    cur = dict(cur) if isinstance(cur, dict) else {"v": 1}
+    items = dict(cur.get(field) or {})
+    items.update(msg["set"])
+    for k in msg["delete"]:
+        items.pop(k, None)
+    cur[field] = items
+    if not kv.set(msg["key"], cur):
+        connection.send_error(msg["id"], "too_large", "Donnée trop volumineuse")
+        return
+    connection.send_result(msg["id"], {"value": cur})
 
 
 @websocket_api.require_admin

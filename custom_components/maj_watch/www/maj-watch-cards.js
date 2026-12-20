@@ -160,6 +160,11 @@ window.__majKV = {
       } catch (e) { }
     }
     return hass.callWS(msg);
+  },
+  /* modifie quelques éléments côté serveur sans écraser ceux ajoutés depuis un autre appareil */
+  patch: async (hass, key, set, del) => {
+    if (!(await G.up())) return null;
+    try { const r = await hass.callWS({ type: 'maj_watch/kv_patch', key: key, set: set || {}, delete: del || [] }); return r && r.value ? r.value : null; } catch (e) { return null; }
   }
 };
 const P = window.__majPins = {
@@ -174,11 +179,14 @@ const P = window.__majPins = {
     try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); R.load(); T.load(); } catch (e) { }
     P.lp = false;
   },
-  toggle: k => {
-    if (P.s[k]) delete P.s[k]; else P.s[k] = Date.now();
+  toggle: async k => {
+    const on = !P.s[k], set = {};
+    if (on) P.s[k] = set[k] = Date.now(); else delete P.s[k];
     P.fire();
-    const h = P.hass();
-    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majpins', value: { v: 1, p: P.s } }).catch(() => { });
+    const h = P.hass(); if (!h) return;
+    const r = await window.__majKV.patch(h, 'majpins', set, on ? [] : [k]);
+    if (r) { P.s = r.p || {}; P.fire(); }
+    else window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majpins', value: { v: 1, p: P.s } }).catch(() => { });
   }
 };
 window.__majPinBtn = (key, mode) => {
@@ -206,8 +214,12 @@ const N = window.__majUN = {
     t = String(t || '').trim().slice(0, 500);
     if (t) N.s[k] = { t: t, at: Math.floor(Date.now() / 1000) }; else delete N.s[k];
     N.fire();
-    const h = P.hass();
-    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majnotes', value: { v: 1, n: N.s } }).catch(() => { });
+    const h = P.hass(); if (!h) return;
+    const set = {}; if (t) set[k] = N.s[k];
+    window.__majKV.patch(h, 'majnotes', set, t ? [] : [k]).then(r => {
+      if (r) { N.s = r.n || {}; N.fire(); }
+      else window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majnotes', value: { v: 1, n: N.s } }).catch(() => { });
+    });
   },
   edit: k => {
     const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
@@ -245,19 +257,30 @@ window.__majNoteFor = (id, url) => {
   return k ? N.get(k) : '';
 };
 const mkKV = (key, field) => {
-  const S = { s: {}, subs: new Set(), ld: false };
+  const S = { s: {}, subs: new Set(), ld: false, t: 0 };
   S.fire = () => { S.subs.forEach(el => { try { if (el.isConnected) el._render(); } catch (e) { } }); P.fire(); };
   S.load = async () => {
-    if (S.ld || S.lp) return;
+    if (S.lp || (S.ld && Date.now() - S.t < 60000)) return;
     const h = P.hass(); if (!h) return;
-    S.lp = true;
-    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: key }); S.s = (r && r.value && r.value[field]) || {}; S.ld = true; S.fire(); } catch (e) { }
+    S.lp = true; S.t = Date.now();
+    try {
+      const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: key }), n = (r && r.value && r.value[field]) || {};
+      const ch = !S.ld || JSON.stringify(n) !== JSON.stringify(S.s);
+      S.s = n; S.ld = true; if (ch) S.fire();
+    } catch (e) { }
     S.lp = false;
   };
   S.save = () => {
     S.fire();
     const h = P.hass(), v = { v: 1 }; v[field] = S.s;
     if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: key, value: v }).catch(() => { });
+  };
+  /* enregistre seulement les éléments modifiés (les autres appareils gardent les leurs) */
+  S.patch = async (set, del) => {
+    S.fire();
+    const h = P.hass(); if (!h) return;
+    const r = await window.__majKV.patch(h, key, set, del);
+    if (r) { S.s = r[field] || {}; S.t = Date.now(); S.fire(); } else S.save();
   };
   return S;
 };
@@ -268,7 +291,11 @@ const mIc = (i, s) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-
 /* « Lu » : grise la ligne (et, pour une mise à jour en attente, la marque prête dans Update Manager) */
 const R = window.__majRead = mkKV('majread', 'r');
 R.has = k => !!R.s[k];
-R.toggle = k => { if (R.s[k]) delete R.s[k]; else R.s[k] = Math.floor(Date.now() / 1000); R.save(); return !!R.s[k]; };
+R.toggle = k => {
+  const on = !R.s[k], set = {};
+  if (on) { R.s[k] = set[k] = Math.floor(Date.now() / 1000); R.patch(set, []); } else { delete R.s[k]; R.patch({}, [k]); }
+  return on;
+};
 window.__majReadBtn = (key, mode) => {
   const on = R.has(key);
   const st = on
@@ -286,10 +313,10 @@ T.add = (k, ver, name, txt) => {
   txt = String(txt || '').trim().slice(0, 300); if (!txt) return;
   const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   T.s[id] = { k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) };
-  T.save();
+  const set = {}; set[id] = T.s[id]; T.patch(set, []);
 };
-T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; T.save(); };
-T.del = id => { delete T.s[id]; T.save(); };
+T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; const set = {}; set[id] = x; T.patch(set, []); };
+T.del = id => { delete T.s[id]; T.patch({}, [id]); };
 T.edit = (k, ver, name) => {
   const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
   const w = document.createElement('div'); w.id = 'maj-note-dlg';
@@ -2558,7 +2585,7 @@ class MajTasksCard extends HTMLElement {
     if (a === 'f') { this._f = t.getAttribute('data-v'); this._render(); }
     else if (a === 'done') T.done(k);
     else if (a === 'del') { if (window.confirm('Supprimer cette tâche ?')) T.del(k); }
-    else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.save(); } }
+    else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.patch({}, d.map(x => x.id)); } }
   }
 }
 if (!customElements.get('maj-tasks-card')) customElements.define('maj-tasks-card', MajTasksCard);
