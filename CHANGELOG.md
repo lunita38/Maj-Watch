@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.4
 
 ### Nouveau
 - **Prérequis annoncés** : la carte Mises à jour repère dans le changelog les prérequis (version minimale de Home Assistant, autre composant ou application nécessaire, version minimale d'un autre composant) et les compare à ton installation. Un bandeau l'indique : rouge si non rempli, orange si à vérifier, vert si rempli. Détail avec la ligne du changelog dans la ligne dépliée, nouveau filtre « Prérequis », et les prérequis non remplis remontent dans le tri par importance.

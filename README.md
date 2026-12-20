@@ -6,9 +6,12 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.3.2
+## Dernière version : 1.4
 
-- **Correctif** : sur téléphone, « Lu » (et l'épingle) dans Mises à jour ne revient plus tout seul en arrière ; un appui ne compte plus qu'une fois, même quand la carte met du temps à se redessiner.
+- **Prérequis annoncés** dans le changelog (version de Home Assistant, autre composant ou application) comparés à ton installation, avec un bandeau rouge, orange ou vert.
+- **Changelog limité à ta mise à jour** : seules les versions qui te concernent sont affichées.
+- **Carte Notes** : toutes les notes au même endroit, avec filtres ; modifier, supprimer, ou transformer une note en tâche avec choix de la version.
+- **Tout lu / Rien lu** en haut des cartes Mises à jour, Pré-versions, Projets abandonnés et Dépréciations.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

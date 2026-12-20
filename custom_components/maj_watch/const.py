@@ -11,5 +11,5 @@ HISTORY_MAX = 5000  # mises à jour installées conservées
 TREND_MAX = 104  # relevés hebdomadaires conservés par dépôt (2 ans)
 QUOTA_MAX = 336  # relevés de quota conservés
 
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 CARDS_URL = "/maj_watch/maj-watch-cards.js"
