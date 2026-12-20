@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Modifié
+- **Épingles plus visibles** dans les cartes Mises à jour, Pré-versions et Projets abandonnés : un élément épinglé affiche une pastille pleine « Épinglé » à la couleur principale du thème, et sa ligne est teintée et encadrée. Le bouton pour épingler est cerclé au lieu d'être une icône grise. Dans l'Historique, le repère d'épingle devient une pastille pleine.
+
 ## 1.2
 
 ### Nouveau
