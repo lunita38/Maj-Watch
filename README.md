@@ -35,6 +35,14 @@ La carte **Historique** repère les mises à jour qui concernent un élément é
 
 Le bouton note, à côté de la punaise, ouvre une petite fenêtre de saisie (500 caractères). La note s'affiche sous la ligne de l'élément dans Mises à jour, Pré-versions et Projets abandonnés, et dans l'Historique pour les mises à jour du même élément. Elle est enregistrée côté serveur, donc identique sur tous tes appareils.
 
+## Lu
+
+Le bouton œil marque une ligne comme lue : elle est grisée. Dans **Mises à jour**, marquer une mise à jour lue la déclare aussi « prête maintenant » dans Update Manager (`update_manager/force_ready`), qui la planifie sans attendre son délai. Dans **Pré-versions**, **Projets abandonnés** et **Dépréciations**, « lu » ne fait que griser la ligne. Le « lu » d'une mise à jour ou d'une pré-version vaut pour une version : une nouvelle version redevient non lue. Repasser une ligne en non lu ne retire pas l'état « prête » dans Update Manager.
+
+## Tâches
+
+Le bouton presse-papiers d'une mise à jour ou d'une pré-version ajoute une tâche liée à une version précise (préremplie, modifiable). Les tâches en cours s'affichent sous la ligne, avec une case pour les terminer. La carte **Tâches des mises à jour** les regroupe par élément et indique si la version visée est installée, à installer ou dépassée.
+
 ## Notifications des éléments épinglés
 
 Chaque heure de collecte, l'intégration compare l'état des éléments épinglés avec le dernier connu. Elle crée une notification persistante et déclenche l'événement `maj_watch_pinned` (utilisable dans une automatisation) quand :
@@ -54,7 +62,7 @@ L'historique commence à l'installation de la version 1.1 ; les tendances demand
 
 ## Export et import
 
-Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
+Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, « lu », tâches, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
 
 ## Changelogs en français
 
@@ -90,12 +98,13 @@ Elles fonctionnent en thème clair comme en thème sombre.
 
 | Carte | Type | Rôle |
 |---|---|---|
-| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub. |
+| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
 | Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
 | Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
+| Tâches des mises à jour | `custom:maj-tasks-card` | Tâches liées à une version, regroupées par élément, avec leur état (installée, à installer). |
 | Tendances et données | `custom:maj-trends-card` | Historique long, tendances des dépôts, quota GitHub, export et import. |
 
 ### Options (éditeur visuel ou YAML)
@@ -105,8 +114,12 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
-| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `maj`, `brk` (ruptures annoncées), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
-| Mises à jour | `show_filters`, `show_plan`, `show_skipped` | `true` | Filtres et tri, bloc « À prévoir », mises à jour ignorées. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `maj`, `brk` (ruptures annoncées), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
+| Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
+| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches | `show_filters` | `true` | Affiche les puces de filtre. |
+| Mises à jour, Pré-versions, Projets abandonnés | `show_sort` | `true` | Affiche le tri. |
+| Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
+| Tâches | `default_filter`, `show_clear` | `open`, `true` | Filtre au chargement (`open`, `done`, `all`), bouton « Effacer les tâches terminées ». |
 | Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement. |
 | Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
 | Pré-versions | `recent_days` | `7` | Fenêtre du filtre « Récentes ». |

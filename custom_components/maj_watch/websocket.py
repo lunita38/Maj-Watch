@@ -66,7 +66,12 @@ async def ws_status(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     data = entry.runtime_data
     connection.send_result(
         msg["id"],
-        {**data.client.rate(), "cache": data.client.cache_size, "collect": data.coordinator.data or {}},
+        {
+            **data.client.rate(),
+            "cache": data.client.cache_size,
+            "collect": data.coordinator.data or {},
+            "quota": ((data.kv.get("quota") if data.kv else None) or {}).get("s", [])[-48:],
+        },
     )
 
 
