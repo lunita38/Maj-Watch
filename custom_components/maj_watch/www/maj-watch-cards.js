@@ -160,6 +160,11 @@ window.__majKV = {
       } catch (e) { }
     }
     return hass.callWS(msg);
+  },
+  /* modifie quelques éléments côté serveur sans écraser ceux ajoutés depuis un autre appareil */
+  patch: async (hass, key, set, del) => {
+    if (!(await G.up())) return null;
+    try { const r = await hass.callWS({ type: 'maj_watch/kv_patch', key: key, set: set || {}, delete: del || [] }); return r && r.value ? r.value : null; } catch (e) { return null; }
   }
 };
 const P = window.__majPins = {
@@ -174,11 +179,14 @@ const P = window.__majPins = {
     try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); R.load(); T.load(); } catch (e) { }
     P.lp = false;
   },
-  toggle: k => {
-    if (P.s[k]) delete P.s[k]; else P.s[k] = Date.now();
+  toggle: async k => {
+    const on = !P.s[k], set = {};
+    if (on) P.s[k] = set[k] = Date.now(); else delete P.s[k];
     P.fire();
-    const h = P.hass();
-    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majpins', value: { v: 1, p: P.s } }).catch(() => { });
+    const h = P.hass(); if (!h) return;
+    const r = await window.__majKV.patch(h, 'majpins', set, on ? [] : [k]);
+    if (r) { P.s = r.p || {}; P.fire(); }
+    else window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majpins', value: { v: 1, p: P.s } }).catch(() => { });
   }
 };
 window.__majPinBtn = (key, mode) => {
@@ -206,8 +214,12 @@ const N = window.__majUN = {
     t = String(t || '').trim().slice(0, 500);
     if (t) N.s[k] = { t: t, at: Math.floor(Date.now() / 1000) }; else delete N.s[k];
     N.fire();
-    const h = P.hass();
-    if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majnotes', value: { v: 1, n: N.s } }).catch(() => { });
+    const h = P.hass(); if (!h) return;
+    const set = {}; if (t) set[k] = N.s[k];
+    window.__majKV.patch(h, 'majnotes', set, t ? [] : [k]).then(r => {
+      if (r) { N.s = r.n || {}; N.fire(); }
+      else window.__majKV.ws(h, { type: 'frontend/set_user_data', key: 'majnotes', value: { v: 1, n: N.s } }).catch(() => { });
+    });
   },
   edit: k => {
     const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
@@ -245,19 +257,30 @@ window.__majNoteFor = (id, url) => {
   return k ? N.get(k) : '';
 };
 const mkKV = (key, field) => {
-  const S = { s: {}, subs: new Set(), ld: false };
+  const S = { s: {}, subs: new Set(), ld: false, t: 0 };
   S.fire = () => { S.subs.forEach(el => { try { if (el.isConnected) el._render(); } catch (e) { } }); P.fire(); };
   S.load = async () => {
-    if (S.ld || S.lp) return;
+    if (S.lp || (S.ld && Date.now() - S.t < 60000)) return;
     const h = P.hass(); if (!h) return;
-    S.lp = true;
-    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: key }); S.s = (r && r.value && r.value[field]) || {}; S.ld = true; S.fire(); } catch (e) { }
+    S.lp = true; S.t = Date.now();
+    try {
+      const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: key }), n = (r && r.value && r.value[field]) || {};
+      const ch = !S.ld || JSON.stringify(n) !== JSON.stringify(S.s);
+      S.s = n; S.ld = true; if (ch) S.fire();
+    } catch (e) { }
     S.lp = false;
   };
   S.save = () => {
     S.fire();
     const h = P.hass(), v = { v: 1 }; v[field] = S.s;
     if (h) window.__majKV.ws(h, { type: 'frontend/set_user_data', key: key, value: v }).catch(() => { });
+  };
+  /* enregistre seulement les éléments modifiés (les autres appareils gardent les leurs) */
+  S.patch = async (set, del) => {
+    S.fire();
+    const h = P.hass(); if (!h) return;
+    const r = await window.__majKV.patch(h, key, set, del);
+    if (r) { S.s = r[field] || {}; S.t = Date.now(); S.fire(); } else S.save();
   };
   return S;
 };
@@ -268,7 +291,11 @@ const mIc = (i, s) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-
 /* « Lu » : grise la ligne (et, pour une mise à jour en attente, la marque prête dans Update Manager) */
 const R = window.__majRead = mkKV('majread', 'r');
 R.has = k => !!R.s[k];
-R.toggle = k => { if (R.s[k]) delete R.s[k]; else R.s[k] = Math.floor(Date.now() / 1000); R.save(); return !!R.s[k]; };
+R.toggle = k => {
+  const on = !R.s[k], set = {};
+  if (on) { R.s[k] = set[k] = Math.floor(Date.now() / 1000); R.patch(set, []); } else { delete R.s[k]; R.patch({}, [k]); }
+  return on;
+};
 window.__majReadBtn = (key, mode) => {
   const on = R.has(key);
   const st = on
@@ -286,10 +313,10 @@ T.add = (k, ver, name, txt) => {
   txt = String(txt || '').trim().slice(0, 300); if (!txt) return;
   const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   T.s[id] = { k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) };
-  T.save();
+  const set = {}; set[id] = T.s[id]; T.patch(set, []);
 };
-T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; T.save(); };
-T.del = id => { delete T.s[id]; T.save(); };
+T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; const set = {}; set[id] = x; T.patch(set, []); };
+T.del = id => { delete T.s[id]; T.patch({}, [id]); };
 T.edit = (k, ver, name) => {
   const old = document.getElementById('maj-note-dlg'); if (old) old.remove();
   const w = document.createElement('div'); w.id = 'maj-note-dlg';
@@ -323,6 +350,19 @@ window.__majTaskHtml = (key, mode) => {
   if (!ts.length) return '';
   const V = 'hsl(262, 60%, 58%)';
   return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + '</div>').join('') + '</div>';
+};
+
+/* Rangée d'actions : épingle, note, tâche, lu en boutons de 32 px avec libellé, sous la ligne */
+window.__majActBtn = (att, icon, label, c, on, onTxt) => '<span ' + att + ' style="flex:1 1 0;min-width:0;max-width:120px;cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:3px;height:32px;padding:0 4px;border-radius:10px;box-sizing:border-box;font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;'
+  + (on ? 'color:' + (onTxt || 'var(--text-primary-color, #fff)') + ';background:' + c + ';border:1px solid ' + c : 'color:color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + c + ' 10%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)')
+  + '">' + mIc(icon, 15) + '<span style="overflow:hidden;text-overflow:ellipsis">' + label + '</span></span>';
+window.__majActs = (o) => {
+  const m = o.mode, b = [];
+  if (o.pin) { const on = P.has(o.pin); b.push(window.__majActBtn(mAtt(m, 'pin', o.pin), on ? 'mdi:pin' : 'mdi:pin-outline', on ? 'Épinglé' : 'Épingler', 'var(--primary-color)', on)); }
+  if (o.note) { const on = !!N.get(o.note); b.push(window.__majActBtn(mAtt(m, 'note', o.note), 'mdi:note-text-outline', 'Note', 'hsl(200, 18%, 46%)', on)); }
+  if (o.task) { const n = T.of(o.task).filter(x => !x.done).length; b.push(window.__majActBtn(mAtt(m, 'task', o.task, ' data-ver="' + window.__majE(o.ver) + '" data-nm="' + window.__majE(o.name) + '"'), 'mdi:clipboard-check-outline', n ? 'Tâche · ' + n : 'Tâche', 'hsl(262, 60%, 58%)', n > 0)); }
+  if (o.read) { const on = R.has(o.read); b.push(window.__majActBtn(mAtt(m, 'read', o.read), on ? 'mdi:eye-check' : 'mdi:eye-outline', 'Lu', 'var(--secondary-text-color)', on, 'var(--card-background-color, #fff)')); }
+  return '<div style="flex:0 0 100%;box-sizing:border-box;display:flex;gap:6px;margin:4px 0 2px' + (o.pad ? ';padding-left:' + o.pad + 'px' : '') + '">' + b.join('') + '</div>';
 };
 
 /* Filtres : chaque carte choisit dans son éditeur quels filtres afficher */
@@ -946,12 +986,12 @@ const build = (variables, hass) => {
     const rk0 = 'upd:' + id + '@' + a.latest_version, rd = window.__majRead.has(rk0);
     const ban = (c, i2, t) => '<div style="display:flex;align-items:center;gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;white-space:nowrap;overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)">' + ic(i2, 13) + '<span style="min-width:0;overflow:hidden;text-overflow:ellipsis">' + esc(t) + '</span></div>';
     const bans = (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', 'Correctif de sécurité') : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', 'Correctif critique ou urgent') : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', 'Rupture de compatibilité annoncée') : '');
-    const pills = [window.__majPinBtn('upd:' + id, 'maj') + window.__majNoteBtn('upd:' + id, 'maj') + window.__majReadBtn(rk0, 'maj') + window.__majTaskBtn('upd:' + id, a.latest_version, nm, 'maj'), pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
     const chk = prog ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
-    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + window.__majNoteHtml('upd:' + id) + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${bans || window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : ''}</summary>`;
+    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills || window.__majNoteHtml('upd:' + id) ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + window.__majNoteHtml('upd:' + id) + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${(bans ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + '</div>' : '') + window.__majActs({ mode: 'maj', pin: 'upd:' + id, note: 'upd:' + id, task: 'upd:' + id, ver: a.latest_version, name: nm, read: rk0 }) + (window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : '')}</summary>`;
     const feat = Number(a.supported_features || 0);
     const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
     const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
@@ -1392,7 +1432,7 @@ class MajPreCard extends HTMLElement {
       const canInst = (it.feat & 2) && !it.prog;
       const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
       const rk0 = 'pre:' + it.full + '@' + it.tag;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majReadBtn(rk0) + window.__majTaskBtn('repo:' + it.full, it.tag, it.name) + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majNoteHtml('repo:' + it.full) + window.__majTaskHtml('repo:' + it.full) + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majActs({ pin: 'repo:' + it.full, note: 'repo:' + it.full, task: 'repo:' + it.full, ver: it.tag, name: it.name, read: rk0 }) + window.__majNoteHtml('repo:' + it.full) + window.__majTaskHtml('repo:' + it.full) + '</div>';
       body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + window.__majReadRow(window.__majRead.has(rk0)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
@@ -1662,7 +1702,7 @@ class MajForkCard extends HTMLElement {
     items.forEach((it, i) => {
       const op = !!this._open[it.full], months = Math.floor((now - it.at) / 2629800000), ac = months >= 12 ? MF_RED : MF_AMB, rel = it.alts.length || it.forks.length;
       const rc = rel ? MF_TEAL : MF_GRY;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majPinBtn('repo:' + it.full) + window.__majNoteBtn('repo:' + it.full) + window.__majReadBtn('aband:' + it.full) + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.concat(it.forks).some(x => x.inst) ? pill(it.alts.concat(it.forks).filter(x => x.inst).length + ' relève installée', MF_GRN, 'mdi:check-circle') : '') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + window.__majNoteHtml('repo:' + it.full) + '</div>';
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majInfoChips(it.full).map(x => pill(x[0], x[1], x[2])).join('') + pill('inactif depuis ' + mfAge(now - it.at), ac, 'spook:shape-clock') + (it.alts.concat(it.forks).some(x => x.inst) ? pill(it.alts.concat(it.forks).filter(x => x.inst).length + ' relève installée', MF_GRN, 'mdi:check-circle') : '') + (it.alts.length ? pill(it.alts.length + ' alt. marketplace', MF_TEAL, 'spook:hacs') : '') + (it.forks.length ? pill(it.forks.length + ' fork' + (it.forks.length > 1 ? 's' : ''), MF_PUR, 'mdi:source-fork') : '') + (it.pend ? pill(it.pend + ' à vérifier', MF_GRY, 'mdi:timer-sand') : '') + (!it.ok && !it.alts.length ? pill('forks : en attente', MF_GRY, 'mdi:timer-sand') : '') + window.__majActs({ pin: 'repo:' + it.full, note: 'repo:' + it.full, read: 'aband:' + it.full }) + window.__majNoteHtml('repo:' + it.full) + '</div>';
       let det = '';
       const okB = '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;margin-left:4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;vertical-align:1px;white-space:nowrap;color:var(--card-background-color, #fff);background:' + MF_GRN + '">' + ic('mdi:check-circle', 11) + 'Installé</span>';
       const relRow = (a, inf, inst) => '<div style="display:flex;align-items:center;gap:8px;padding:4px 6px;margin:2px 0;border-radius:8px;' + (inst ? 'background:color-mix(in srgb, ' + MF_GRN + ' 10%, transparent);border-left:3px solid ' + MF_GRN : 'border-left:3px solid transparent') + '"><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">' + e(a.full) + (inst ? okB : '') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + inf + '</div></div>' + btn('open', 'GitHub', 'mdi:open-in-new', MF_BLU, 'data-url="https://github.com/' + e(a.full) + '"') + '</div>';
@@ -2257,7 +2297,7 @@ class MajDeprecCard extends HTMLElement {
       const u = this._urg(g), kl = KL[g.kind], op = !!this._open[g.key];
       const fk = MD_FIX[this._fix(g)];
       const rk0 = 'dep:' + g.key + '@' + (g.dl ? g.dl.v : '');
-      const fxb = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + window.__majReadBtn(rk0) + '<span title="' + e(fk[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:' + mx(fk[1]) + ';background:color-mix(in srgb, ' + fk[1] + ' 16%, transparent)">' + ic(fk[2], 11) + e(fk[0]) + '</span>' + (ig(g) ? '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)">Ignorée</span>' : '') + '</div>';
+      const fxb = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + '<span title="' + e(fk[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:' + mx(fk[1]) + ';background:color-mix(in srgb, ' + fk[1] + ' 16%, transparent)">' + ic(fk[2], 11) + e(fk[0]) + '</span>' + (ig(g) ? '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)">Ignorée</span>' : '') + window.__majActs({ read: rk0 }) + '</div>';
       const when = g.dl ? MD_FR[g.dl.m - 1] + ' ' + g.dl.y + (g.mo <= 0 ? ' · échéance atteinte' : ' · dans ' + g.mo + ' mois') : '';
       let st = '', stc = MD_GRY;
       if (g.kind === 'custom') {
@@ -2558,7 +2598,7 @@ class MajTasksCard extends HTMLElement {
     if (a === 'f') { this._f = t.getAttribute('data-v'); this._render(); }
     else if (a === 'done') T.done(k);
     else if (a === 'del') { if (window.confirm('Supprimer cette tâche ?')) T.del(k); }
-    else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.save(); } }
+    else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.patch({}, d.map(x => x.id)); } }
   }
 }
 if (!customElements.get('maj-tasks-card')) customElements.define('maj-tasks-card', MajTasksCard);

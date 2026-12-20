@@ -36,7 +36,7 @@ La carte **Historique** repère les mises à jour qui concernent un élément é
 
 ## Notes
 
-Le bouton note, à côté de la punaise, ouvre une petite fenêtre de saisie (500 caractères). La note s'affiche sous la ligne de l'élément dans Mises à jour, Pré-versions et Projets abandonnés, et dans l'Historique pour les mises à jour du même élément. Elle est enregistrée côté serveur, donc identique sur tous tes appareils.
+Le bouton Note, dans la rangée d'actions sous la ligne (Épingler, Note, Tâche, Lu), ouvre une petite fenêtre de saisie (500 caractères). La note s'affiche sous la ligne de l'élément dans Mises à jour, Pré-versions et Projets abandonnés, et dans l'Historique pour les mises à jour du même élément. Elle est enregistrée côté serveur, donc identique sur tous tes appareils.
 
 ## Lu
 
