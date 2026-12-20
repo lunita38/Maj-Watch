@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.3.1
 
 ### Modifié
 - **Boutons Épingler, Note, Tâche et Lu en rangée** : ils ne sont plus mélangés aux pastilles d'info. Ils forment une rangée de boutons de 32 px avec icône et libellé, sous chaque ligne des cartes Mises à jour, Pré-versions, Projets abandonnés (Épingler, Note, Lu) et Dépréciations (Lu). Un bouton actif est plein (Épinglé, note présente, tâches en cours avec leur nombre, Lu).
