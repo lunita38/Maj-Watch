@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.3
 
 ### Nouveau
 - **Lu** : un bouton œil sur chaque ligne des cartes Mises à jour, Pré-versions, Projets abandonnés et Dépréciations grise la ligne. Pour une mise à jour en attente, il la déclare aussi « prête maintenant » dans Update Manager pour qu'elle soit installée sans attendre son délai. Nouveau filtre « Non lues » dans Mises à jour.
