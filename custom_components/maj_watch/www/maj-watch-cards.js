@@ -447,6 +447,7 @@ window.__majReadAllRun = (reg, on, hh) => {
     let ok = 0;
     r.set.forEach(k => {
       const m = /^upd:([^@]+)@(.*)$/.exec(k); if (!m) return;
+      const st0 = hh.states[m[1]]; if (!st0 || !(Number((st0.attributes || {}).supported_features || 0) & 1)) return;
       hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] }).then(() => { ok++; }).catch(() => { });
     });
     window.__majToast(r.set.length + ' lue' + (r.set.length > 1 ? 's' : '') + ' · envoyée' + (r.set.length > 1 ? 's' : '') + ' à Update Manager');
@@ -839,11 +840,12 @@ const build = (variables, hass) => {
     });
     return hits.filter(el => el.getAttribute('data-maj') !== 'toggle')[0] || hits[0] || null;
   };
+  const canInst = st => !!(st && Number((st.attributes || {}).supported_features || 0) & 1);
   const majRefresh = () => deep(document, 'maj-updates-card', []).forEach(c => { try { c._render(); } catch (e) {} });
   const isCore = id => /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id);
   const majRun = hh => {
     if (window.__majRun && window.__majRun.on) return;
-    const ids = Object.keys(SEL).filter(id => SEL[id] && hh.states[id] && hh.states[id].state === 'on' && !hh.states[id].attributes.in_progress);
+    const ids = Object.keys(SEL).filter(id => SEL[id] && hh.states[id] && hh.states[id].state === 'on' && !hh.states[id].attributes.in_progress && canInst(hh.states[id]));
     if (!ids.length) return;
     ids.sort((x, y) => (isCore(x) ? 1 : 0) - (isCore(y) ? 1 : 0));
     const nm = id => String(hh.states[id].attributes.friendly_name || id).replace(/ (Mise à jour|Update)$/i, '') + (isPre(hh.states[id]) ? ' (pré-version)' : '');
@@ -875,7 +877,7 @@ const build = (variables, hass) => {
       window.__majUN.edit(id);
     } else if (a === 'read') {
       const on = window.__majRead.toggle(id), m = /^upd:([^@]+)@(.*)$/.exec(id || '');
-      if (on && m && hh.states['switch.update_manager']) {
+      if (on && m && hh.states['switch.update_manager'] && canInst(hh.states[m[1]])) {
         const nm0 = String(((hh.states[m[1]] || {}).attributes || {}).friendly_name || m[1]);
         hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] })
           .then(() => window.__majToast(nm0 + ' : prête pour Update Manager'))
@@ -894,14 +896,14 @@ const build = (variables, hass) => {
       if (SEL[id]) delete SEL[id]; else SEL[id] = true;
       majRefresh();
     } else if (a === 'selall') {
-      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress) SEL[s.entity_id] = true; });
+      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress && canInst(s)) SEL[s.entity_id] = true; });
       majRefresh();
     } else if (a === 'flt') {
       window.__majF = id; majRefresh();
     } else if (a === 'srt') {
       window.__majS = id; majRefresh();
     } else if (a === 'selstable') {
-      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress) { if (isPre(s)) delete SEL[s.entity_id]; else SEL[s.entity_id] = true; } });
+      listF.forEach(s => { if (s.state === 'on' && !(s.attributes || {}).in_progress && canInst(s)) { if (isPre(s)) delete SEL[s.entity_id]; else SEL[s.entity_id] = true; } });
       majRefresh();
     } else if (a === 'unpre') {
       list.forEach(s => { if (isPre(s)) delete SEL[s.entity_id]; });
@@ -1167,7 +1169,7 @@ const build = (variables, hass) => {
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
-    const chk = prog ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
+    const chk = prog || !canInst(s) ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
     const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${(bans ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + '</div>' : '') + window.__majActs({ mode: 'maj', pin: 'upd:' + id, note: 'upd:' + id, task: 'upd:' + id, ver: a.latest_version, name: nm, read: rk0 }) + (window.__majNoteHtml('upd:' + id) ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majNoteHtml('upd:' + id) + '</div>' : '') + (window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : '')}</summary>`;
     const feat = Number(a.supported_features || 0);
     const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
@@ -1179,7 +1181,8 @@ const build = (variables, hass) => {
     if (feat & 16) notes = notesHtml(fetchNotes(id, a.latest_version, a.installed_version));
     else if (a.release_summary) notes = `<div style="font-size:11.5px;color:var(--primary-text-color)">${esc(a.release_summary)}</div>`;
     const infos = kv('Installée', a.installed_version) + kv('Disponible', a.latest_version) + kv('Ignorée', a.skipped_version) + kv('Titre', a.title) + kv('Résumé', a.release_summary) + kv('Auto-mise à jour', a.auto_update ? 'Oui' : 'Non') + kv('Détectée', ago(Date.now() - Date.parse(s.last_changed))) + kv('Entité', id) + (pre ? kv('Type', 'Pré-version (bêta)') : '') + (sc ? kv('Planifiée', 'Update Manager · ' + fmtAt(sc.execute_at)) : '');
-    const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${prog ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
+    const manual = !prog && !canInst(s) ? `<div style="flex:1 0 100%;font-size:11.5px;font-weight:700;color:${mixC(AMB)}">${ic('mdi:hand-back-right-outline', 14)} Installation manuelle : cette mise à jour ne peut pas être installée depuis Home Assistant.</div>` : '';
+    const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${manual}${prog || !canInst(s) ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !(feat & 1) || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
     const bar = prog && pct !== null ? `<div style="height:5px;border-radius:3px;margin:4px 0 8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:${pct}%;height:100%;border-radius:3px;background:${BLU}"></div></div>` : '';
     const nk = id + '|' + a.latest_version, ne = NOTES[nk];
     const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
@@ -1259,8 +1262,8 @@ const build = (variables, hass) => {
   const planHtml = planBits.length && v.show_plan !== false ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:8px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">À prévoir</span>${planBits.join('')}</div>` : '';
   const body = gHtml + emptyF + skHtml;
   const RN = window.__majRun || null;
-  const nSel = list.filter(x => SEL[x.entity_id] && !(x.attributes || {}).in_progress).length;
-  const nPreL = list.filter(isPre).length, nPreSel = list.filter(x => isPre(x) && SEL[x.entity_id] && !(x.attributes || {}).in_progress).length;
+  const nSel = list.filter(x => SEL[x.entity_id] && !(x.attributes || {}).in_progress && canInst(x)).length;
+  const nPreL = list.filter(isPre).length, nPreSel = list.filter(x => isPre(x) && SEL[x.entity_id] && !(x.attributes || {}).in_progress && canInst(x)).length;
   const lnk = (act, t) => `<span data-maj="${act}" style="cursor:pointer;user-select:none;font-size:11.5px;font-weight:800;padding:3px 8px;color:${mixC(BLU)}">${t}</span>`;
   const bigBase = 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px;padding:14px 12px;border-radius:14px;font-size:15px;font-weight:800;letter-spacing:.2px;user-select:none;touch-action:manipulation;';
   let runHtml = '';

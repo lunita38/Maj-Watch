@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Corrigé
+- **Mises à jour non installables** : une mise à jour qui ne peut pas être installée depuis Home Assistant (entité sans la fonction « installer ») n'a plus de bouton « Installer » ni de case à cocher, elle est exclue de « Tout cocher » et de « Mettre à jour (N) », et « Lu » / « Tout lu » ne l'envoient plus à Update Manager. Un message « Installation manuelle » l'indique dans la ligne dépliée.
+
 ## 1.4
 
 ### Nouveau
