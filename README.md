@@ -6,6 +6,26 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
+## Dépendances
+
+**Fournies par Home Assistant (rien à installer)** : les composants `websocket_api`, `http` et `frontend`, déclarés dans le manifeste. L'intégration n'a aucune bibliothèque Python supplémentaire (`requirements` vide). La version minimale de Home Assistant n'est pas imposée par le manifeste ; elle a été testée avec la 2026.12.
+
+**Nécessaire pour que les cartes servent à quelque chose** :
+- des entités `update.*` (intégration native « Mise à jour » de Home Assistant), qui sont la source de la carte Mises à jour ;
+- un accès Internet sortant vers `api.github.com` (collecte côté serveur).
+
+**Facultatif, chaque élément active une fonction** :
+
+| Dépendance | Ce qu'elle apporte |
+|---|---|
+| Jeton GitHub (lecture seule, aucune permission) | Limite de 60 à 5 000 requêtes par heure, indicateurs de dépôt (archivé, renommé, issues). Se saisit uniquement dans l'intégration. |
+| Marketplace (HACS) | Suivi des éléments installés par le marketplace : pré-versions, projets abandonnés, alternatives. |
+| Applications Home Assistant (Supervisor) | Suivi des applications, paires application + intégration compagnon. |
+| Update Manager (`switch.update_manager`) | Le bouton « Lu » d'une mise à jour la déclare « prête » (`update_manager/force_ready`). |
+| Spook | Les icônes `spook:` (marketplace, applications, firmware, ignorées). Sans lui, ces icônes sont vides. |
+| Entités `ai_task` (par exemple Google ou OpenAI, Home Assistant 2025.8 ou plus) | La traduction des changelogs. |
+| Composants standards de Home Assistant (Réparations, journal système, historique, vérification de la configuration) | Cartes Dépréciations, Historique et bouton de redémarrage. |
+
 ## Dernière version : 1.7
 
 - **Traduction des changelogs avec une IA** : un bouton par entité `ai_task` de Home Assistant dans le bloc Changelog, avec confirmation avant envoi, code et liens préservés, mention « Traduction automatique », retour à l'original et cache local. Option `show_translate`.
@@ -18,7 +38,7 @@ Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 - Cache disque persistant, requêtes conditionnelles (ETag) : un dépôt inchangé ne coûte rien.
 - Quota GitHub partagé : la collecte s'arrête avant l'épuisement et garde une réserve pour les actions manuelles.
 - Deux capteurs : « GitHub requêtes restantes » et « Dépôts surveillés ».
-- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/insights`, `maj_watch/export` et `maj_watch/import`.
+- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/kv_patch`, `maj_watch/insights`, `maj_watch/export` et `maj_watch/import`.
 - **Stockage côté serveur** : l'analyse des pré-versions, les notes de version, la vérification des forks et les épingles sont enregistrées dans Home Assistant (sauvegardées avec lui) et partagées entre tous tes appareils. Les données déjà présentes dans le navigateur sont reprises automatiquement au premier chargement.
 - **Indicateurs GraphQL** (avec jeton) : l'état de tous les dépôts (archivé, renommé ou supprimé, dernier commit, issues ouvertes) est relevé en quelques requêtes toutes les 3 heures.
 
@@ -37,7 +57,7 @@ La carte **Notes** (`custom:maj-notes-card`) réunit toutes les notes : élémen
 
 ## Lu
 
-Le bouton œil marque une ligne comme lue : elle est grisée. Dans **Mises à jour**, marquer une mise à jour lue la déclare aussi « prête maintenant » dans Update Manager (`update_manager/force_ready`), qui la planifie sans attendre son délai. Dans **Pré-versions**, **Projets abandonnés** et **Dépréciations**, « lu » ne fait que griser la ligne. Le « lu » d'une mise à jour ou d'une pré-version vaut pour une version : une nouvelle version redevient non lue. Repasser une ligne en non lu ne retire pas l'état « prête » dans Update Manager.
+Le bouton œil marque une ligne comme lue : elle est grisée. Dans **Mises à jour**, marquer une mise à jour lue la déclare aussi « prête maintenant » dans Update Manager (`update_manager/force_ready`), qui la planifie sans attendre son délai. Dans **Pré-versions**, **Projets abandonnés** et **Dépréciations**, « lu » ne fait que griser la ligne. Le « lu » d'une mise à jour ou d'une pré-version vaut pour une version : une nouvelle version redevient non lue. Repasser une ligne en non lu ne retire pas l'état « prête » dans Update Manager. Les filtres **Non lues** et **Lues** existent dans toutes les cartes qui gèrent la lecture (Mises à jour, Pré-versions, Projets abandonnés, Notes ; Dépréciations a une rangée « Lecture »).
 
 En haut des cartes **Mises à jour**, **Pré-versions**, **Projets abandonnés** et **Dépréciations**, le raccourci **Tout lu** / **Rien lu** marque d'un coup les éléments affichés (après filtre). Dans Mises à jour, « Tout lu » demande confirmation, car il déclare aussi chaque mise à jour « prête » dans Update Manager.
 
@@ -64,7 +84,25 @@ L'historique commence à l'installation de la version 1.1 ; les tendances demand
 
 ## Export et import
 
-Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, « lu », tâches, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
+Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) un fichier JSON contenant épingles, notes, « lu », tâches, liens application + intégration, historique et tendances. « Importer » accepte ce fichier ou son contenu collé, en mode **Fusionner** (les épingles sont réunies, la note la plus récente gagne, l'historique est dédoublonné) ou **Remplacer**. Un fichier qui n'a pas été produit par MAJ Watch est refusé. Les mêmes opérations existent en commandes WebSocket (`maj_watch/export`, `maj_watch/import`).
+
+## Application + intégration compagnon
+
+Beaucoup d'applications ont une intégration compagnon, mises à jour ensemble. La carte Mises à jour repère ces paires (même nom, ou même dépôt GitHub que l'intégration, sans ambiguïté) et les regroupe sur une seule ligne, avec une pastille « Liée » : la ligne de l'intégration est masquée et la ligne dépliée montre les deux versions et leur état.
+- **Installer les deux** : l'application d'abord, puis l'intégration (réglable avec `pair_order`). Cocher la ligne et « Mettre à jour (N) » installent aussi le compagnon.
+- **Lu pour les deux** : marque les deux comme lus et les déclare « prêts » dans Update Manager.
+- **Attendre l'autre** : quand un seul des deux a une mise à jour, marque l'élément comme lu mais ne l'envoie pas à Update Manager. Sa mise à jour est ignorée dans Home Assistant jusqu'à l'arrivée de celle de l'autre ; « Lu pour les deux » les envoie alors ensemble (« Ne plus attendre » annule).
+- **Lier / Délier** : sur une ligne sans compagnon, « Lier à… » propose la liste ; « Délier » est mémorisé et la détection ne remet pas la paire. Les liens sont enregistrés côté serveur (clé `majlinks`), partagés entre appareils et inclus dans l'export. Option `auto_pairs` pour désactiver la détection.
+
+## Mises à jour non installables
+
+Une entité de mise à jour sans la fonction « installer » (installation manuelle) n'a ni bouton Installer ni case à cocher, est exclue de l'installation groupée et n'est jamais envoyée à Update Manager. Un message « Installation manuelle » l'indique.
+
+## Changelogs fidèles et traduction
+
+Les notes de version gardent leur mise en page : blocs de code (langage, défilement horizontal, bouton **Copier**), images d'illustration (https uniquement, badges en petit), liens, gras, italique, listes imbriquées et numérotées, tableaux et citations. Tout le texte est échappé (aucun HTML ni script exécuté) ; seuls les liens `http(s)` sont acceptés. Une image externe révèle à son hébergeur que tu ouvres le changelog.
+
+Le bouton **Traduire avec …** (une entité `ai_task` par bouton, sans choix par défaut) traduit le changelog dans la langue de Home Assistant, après confirmation : le texte (15 000 caractères au plus) part chez le fournisseur de l'IA et peut consommer ton quota. Le code, les liens et les versions sont conservés, la mention « Traduction automatique » s'affiche avec « Voir l'original », et la traduction est gardée sur l'appareil (40 au plus). Option `show_translate`.
 
 ## Changelogs en français
 
@@ -102,7 +140,7 @@ Sans jeton, ces indicateurs ne sont pas relevés.
 
 ## Cartes du tableau de bord
 
-Les sept cartes sont fournies par l'intégration et chargées automatiquement (aucune ressource à ajouter).
+Les neuf cartes sont fournies par l'intégration et chargées automatiquement (aucune ressource à ajouter).
 Elles apparaissent dans le sélecteur de cartes sous « MAJ » et se règlent depuis l'éditeur visuel (ou en YAML).
 Elles fonctionnent en thème clair comme en thème sombre.
 
@@ -125,23 +163,26 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
-| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `read`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
+| Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
+| Mises à jour | `pair_order` | `app` | Ordre de « Installer les deux » : `app` (application d'abord) ou `integration`. |
+| Mises à jour | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `show_filters` | `true` | Affiche les puces de filtre. |
 | Mises à jour, Pré-versions, Projets abandonnés, Notes | `show_sort` | `true` | Affiche le tri. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
-| Notes | `default_filter`, `default_sort` | `all`, `rec` | Filtre (`all`, `pend`, `upd`, `repo`, `pin`, `task`, `notask`, `gone`) et tri (`rec`, `old`, `az`) au chargement. |
+| Notes | `default_filter`, `default_sort` | `all`, `rec` | Filtre (`all`, `pend`, `upd`, `repo`, `pin`, `unread`, `read`, `task`, `notask`, `gone`) et tri (`rec`, `old`, `az`) au chargement. |
 | Mises à jour, Pré-versions, Projets abandonnés, Dépréciations | `show_readall` | `true` | Affiche le raccourci « Tout lu / Rien lu ». |
 | Tâches | `default_filter`, `show_clear` | `open`, `true` | Filtre au chargement (`open`, `done`, `all`), bouton « Effacer les tâches terminées ». |
-| Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement. |
+| Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
 | Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
 | Pré-versions | `recent_days` | `7` | Fenêtre du filtre « Récentes ». |
 | Projets abandonnés | `inactive_months` | `6` | Inactif depuis plus de N mois. |
 | Projets abandonnés | `min_commits` | `3` | Commits d'avance minimum d'un fork. |
-| Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement. |
+| Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
 | Historique | `days` | `7` | Période affichée (1 à 90 jours). |
 | Historique | `default_filter` | `all` | Filtre au chargement. |
-| Dépréciations | `default_filter` | tous | Correctif affiché au chargement. |
+| Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
 | Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |
 | Tendances | `top` | `5` | Éléments par liste (3 à 20). |
 | Tendances | `show_history`, `show_trends`, `show_quota`, `show_data` | `true` | Affiche ou masque chaque bloc. |
