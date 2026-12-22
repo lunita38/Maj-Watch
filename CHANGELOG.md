@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Documentation
+- README : nouvelle section **Dépendances** juste après la présentation (composants fournis par Home Assistant, éléments nécessaires, dépendances facultatives et ce qu'elles apportent), et mise à jour complète des fonctions des versions 1.4 à 1.7 : paires application + intégration, « Attendre l'autre », mises à jour non installables, changelogs fidèles et traduction, filtres lu / non lu, options des cartes, export des liens.
+
 ## 1.7
 
 ### Nouveau
