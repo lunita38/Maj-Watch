@@ -105,7 +105,7 @@ async def ws_kv_set(hass: HomeAssistant, connection: websocket_api.ActiveConnect
     connection.send_result(msg["id"], {"ok": True})
 
 
-PATCH_FIELDS = {"majpins": "p", "majnotes": "n", "majread": "r", "majtasks": "t"}
+PATCH_FIELDS = {"majpins": "p", "majnotes": "n", "majread": "r", "majtasks": "t", "majlinks": "l"}
 
 
 @websocket_api.require_admin
