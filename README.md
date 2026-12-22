@@ -8,23 +8,13 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 ## Dépendances
 
-**Fournies par Home Assistant (rien à installer)** : les composants `websocket_api`, `http` et `frontend`, déclarés dans le manifeste. L'intégration n'a aucune bibliothèque Python supplémentaire (`requirements` vide). La version minimale de Home Assistant n'est pas imposée par le manifeste ; elle a été testée avec la 2026.12.
+**Home Assistant 2024.11 ou plus.** Aucune bibliothèque Python à installer.
 
-**Nécessaire pour que les cartes servent à quelque chose** :
-- des entités `update.*` (intégration native « Mise à jour » de Home Assistant), qui sont la source de la carte Mises à jour ;
-- un accès Internet sortant vers `api.github.com` (collecte côté serveur).
-
-**Facultatif, chaque élément active une fonction** :
-
-| Dépendance | Ce qu'elle apporte |
-|---|---|
-| Jeton GitHub (lecture seule, aucune permission) | Limite de 60 à 5 000 requêtes par heure, indicateurs de dépôt (archivé, renommé, issues). Se saisit uniquement dans l'intégration. |
-| Marketplace (HACS) | Suivi des éléments installés par le marketplace : pré-versions, projets abandonnés, alternatives. |
-| Applications Home Assistant (Supervisor) | Suivi des applications, paires application + intégration compagnon. |
-| Update Manager (`switch.update_manager`) | Le bouton « Lu » d'une mise à jour la déclare « prête » (`update_manager/force_ready`). |
-| Spook | Les icônes `spook:` (marketplace, applications, firmware, ignorées). Sans lui, ces icônes sont vides. |
-| Entités `ai_task` (par exemple Google ou OpenAI, Home Assistant 2025.8 ou plus) | La traduction des changelogs. |
-| Composants standards de Home Assistant (Réparations, journal système, historique, vérification de la configuration) | Cartes Dépréciations, Historique et bouton de redémarrage. |
+**Facultatif, hors Home Assistant de base :**
+- un jeton GitHub en lecture seule (60 à 5 000 requêtes par heure, indicateurs de dépôt) ;
+- Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête » ;
+- Spook, pour les icônes `spook:` des cartes ;
+- une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
 
 ## Dernière version : 1.7
 
