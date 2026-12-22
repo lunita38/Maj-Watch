@@ -385,7 +385,7 @@ G.up = async () => {
   try { await G.pp; } catch (e) { }
   return !!G.srv;
 };
-const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins', 'majnotes', 'majread', 'majtasks'];
+const KV_KEYS = ['majh_store', 'majp_store', 'majf_store', 'majpins', 'majnotes', 'majread', 'majtasks', 'majlinks'];
 window.__majKV = {
   ws: async (hass, msg) => {
     const t = msg.type, key = msg.key;
@@ -419,7 +419,7 @@ const P = window.__majPins = {
     if (P.ld || P.lp) return;
     const h = P.hass(); if (!h) return;
     P.lp = true;
-    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); R.load(); T.load(); } catch (e) { }
+    try { const r = await window.__majKV.ws(h, { type: 'frontend/get_user_data', key: 'majpins' }); P.s = (r && r.value && r.value.p) || {}; P.ld = true; P.fire(); N.load(); R.load(); T.load(); LK.load(); } catch (e) { }
     P.lp = false;
   },
   toggle: async k => {
@@ -553,6 +553,17 @@ R.bulk = (keys, on) => {
   keys.forEach(k => { if (on) { if (!R.s[k]) { R.s[k] = set[k] = now; } } else if (R.s[k]) { delete R.s[k]; del.push(k); } });
   if (Object.keys(set).length || del.length) R.patch(set, del);
   return { set: Object.keys(set), del: del };
+};
+/* Liens application + intégration compagnon (manuels ; une valeur vide = délié volontairement) */
+const LK = window.__majLinks = mkKV('majlinks', 'l');
+window.__majLinkPick = el => {
+  const a0 = el.getAttribute('data-a'), b0 = el.value, ha = document.querySelector('home-assistant'), E = (ha && ha.hass && ha.hass.entities) || {};
+  if (!a0 || !b0) return;
+  const isApp = id => (E[id] || {}).platform === 'hassio';
+  const pr = isApp(a0) ? a0 : (isApp(b0) ? b0 : a0), sc = pr === a0 ? b0 : a0;
+  LK.patch({ [pr]: sc }, []);
+  window.__majLinkOpen = null;
+  window.__majToast('Liées : ' + a0.replace(/^update[.]/, '') + ' et ' + b0.replace(/^update[.]/, ''));
 };
 window.__majRA = window.__majRA || {};
 window.__majReadAllBar = (mode, reg, keys, c) => {
@@ -965,12 +976,23 @@ const build = (variables, hass) => {
     });
     return hits.filter(el => el.getAttribute('data-maj') !== 'toggle')[0] || hits[0] || null;
   };
+  const okInst = st => !!(st && st.state === 'on' && !(st.attributes || {}).in_progress && canInst(st));
+  /* sélection étendue aux compagnons (application + intégration), dans l'ordre choisi */
+  const expandSel = hh => {
+    const out = [], add = id => { if (id && out.indexOf(id) < 0 && okInst(hh.states[id])) out.push(id); };
+    Object.keys(SEL).filter(id => SEL[id]).forEach(id => {
+      if (!COMP[id]) { add(id); return; }
+      const pr = PRIM[id], q = COMP[pr];
+      if (v.pair_order === 'integration') { add(q); add(pr); } else { add(pr); add(q); }
+    });
+    return out;
+  };
   const canInst = st => !!(st && Number((st.attributes || {}).supported_features || 0) & 1);
   const majRefresh = () => deep(document, 'maj-updates-card', []).forEach(c => { try { c._render(); } catch (e) {} });
   const isCore = id => /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id);
   const majRun = hh => {
     if (window.__majRun && window.__majRun.on) return;
-    const ids = Object.keys(SEL).filter(id => SEL[id] && hh.states[id] && hh.states[id].state === 'on' && !hh.states[id].attributes.in_progress && canInst(hh.states[id]));
+    const ids = expandSel(hh);
     if (!ids.length) return;
     ids.sort((x, y) => (isCore(x) ? 1 : 0) - (isCore(y) ? 1 : 0));
     const nm = id => String(hh.states[id].attributes.friendly_name || id).replace(/ (Mise à jour|Update)$/i, '') + (isPre(hh.states[id]) ? ' (pré-version)' : '');
@@ -1008,6 +1030,24 @@ const build = (variables, hass) => {
           .then(() => window.__majToast(nm0 + ' : prête pour Update Manager'))
           .catch(er => window.__majToast('Update Manager n’a pas pu marquer ' + nm0 + ' prête : ' + String((er && er.message) || er)));
       }
+    } else if (a === 'pinst') {
+      const pr = PRIM[id], q = COMP[pr], seq = (v.pair_order === 'integration' ? [q, pr] : [pr, q]).filter(x => okInst(hh.states[x]));
+      const nmS = x => String((hh.states[x].attributes || {}).friendly_name || x).replace(/ (Mise à jour|Update)$/i, '');
+      if (seq.length && window.confirm('Installer ' + seq.map(nmS).join(' puis ') + ' ?')) {
+        (async () => { for (let k = 0; k < seq.length; k++) { try { await hh.callService('update', 'install', { entity_id: seq[k] }); } catch (e) { window.__majToast('Échec pour ' + nmS(seq[k]) + ' : ' + String((e && e.message) || e)); break; } } })();
+      }
+    } else if (a === 'pread') {
+      const ents = [PRIM[id], COMP[PRIM[id]]].filter(x => x && hh.states[x] && hh.states[x].state === 'on');
+      const keys = ents.map(x => 'upd:' + x + '@' + (hh.states[x].attributes || {}).latest_version), on = !keys.every(k => window.__majRead.has(k));
+      const rr = window.__majRead.bulk(keys, on);
+      if (on && hh.states['switch.update_manager']) rr.set.forEach(k => { const m = /^upd:([^@]+)@(.*)$/.exec(k); if (m && canInst(hh.states[m[1]])) hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] }).catch(() => { }); });
+      window.__majToast(on ? 'Les deux sont marquées lues' : 'Les deux sont remises non lues');
+    } else if (a === 'unlink') {
+      const pr = PRIM[id];
+      if (pr && window.confirm('Délier ces deux éléments ?')) window.__majLinks.patch({ [pr]: '' }, []);
+    } else if (a === 'lkopen') {
+      window.__majLinkOpen = window.__majLinkOpen === id ? null : id;
+      majRefresh();
     } else if (a === 'readall') {
       window.__majReadAllRun(id, el.getAttribute('data-on') === '1', hh);
     } else if (a === 'nall') {
@@ -1283,6 +1323,7 @@ const build = (variables, hass) => {
     const rkChips = rk.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 6px">${rk.map(x => `<span title="${esc(x[2])}" style="display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:800;color:${mixC(x[1])};background:color-mix(in srgb, ${x[1]} 16%, transparent)">${ic(x[3], 12)}${esc(x[0])}</span>`).join('')}</div>` : '';
     const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
     const an = anOf(s), pre = isPre(s), sc = SCHE[id];
+    const cid = COMP[id], cst = cid ? hass.states[cid] : null;
     const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
     const rk0 = 'upd:' + id + '@' + a.latest_version, rd = window.__majRead.has(rk0);
     const ban = (c, i2, t, wrap) => '<div style="display:flex;align-items:' + (wrap ? 'flex-start' : 'center') + ';gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;' + (wrap ? '' : 'white-space:nowrap;') + 'overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)"><span style="flex:none;margin-top:' + (wrap ? '2' : '0') + 'px">' + ic(i2, 13) + '</span><span style="min-width:0;' + (wrap ? 'word-break:break-word' : 'overflow:hidden;text-overflow:ellipsis') + '">' + esc(t) + '</span></div>';
@@ -1290,7 +1331,7 @@ const build = (variables, hass) => {
     const prqShort = arr => arr.slice(0, 3).map(x => x.short + (x.have && x.st !== 'unk' ? ' (tu as ' + x.have + ')' : '')).join(' · ') + (arr.length > 3 ? ' · +' + (arr.length - 3) : '');
     const prqBan = !prq ? '' : prq.ko.length ? ban(RED, 'mdi:alert-circle-outline', 'Prérequis non remplis : ' + prqShort(prq.ko) + (prq.ko[0].note ? ' · ' + prq.ko[0].note : ''), true) : prq.unk.length ? ban(AMB, 'mdi:help-circle-outline', 'Prérequis à vérifier : ' + prq.unk.slice(0, 3).map(x => x.short).join(' · ') + (prq.unk.length > 3 ? ' · +' + (prq.unk.length - 3) : ''), true) : ban(GRN, 'mdi:check-circle-outline', 'Prérequis remplis : ' + prqShort(prq.ok), true);
     const bans = (prq && prq.ko.length ? prqBan : '') + (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', 'Correctif de sécurité') : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', 'Correctif critique ou urgent') : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', 'Rupture de compatibilité annoncée') : '') + (prq && !prq.ko.length ? prqBan : '');
-    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [cst ? pill('Liée', TEAL, 'mdi:link-variant', 'Application et intégration compagnon : à mettre à jour ensemble.') : '', pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
@@ -1313,7 +1354,19 @@ const build = (variables, hass) => {
     const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
     const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
     const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
-    const det = `<div style="padding:0 0 10px 38px">${bar}${rkChips}${infos}${prqBlk}${notes ? `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>` : ''}${acts}</div>`;
+    const sNm = st => String((st.attributes || {}).friendly_name || st.entity_id).replace(/ (Mise à jour|Update)$/i, '');
+    const roleOf = st => grpOf(st) === 'app' ? 'Application' : 'Intégration';
+    const pLine = st => { const a2 = st.attributes || {}, on = st.state === 'on'; return `<div style="display:flex;gap:8px;align-items:center;font-size:11.5px;padding:1px 0"><span style="flex:none;width:84px;color:var(--secondary-text-color)">${roleOf(st)}</span><span style="min-width:0;flex:1;font-weight:600;overflow-wrap:anywhere">${esc(sNm(st))} · ${on ? esc(a2.installed_version) + ' → ' + esc(a2.latest_version) : esc(a2.installed_version || '')}</span><span style="flex:none;font-size:10px;font-weight:800;color:${mixC(on ? AMB : GRN)}">${on ? 'À installer' : 'À jour'}</span></div>`; };
+    let pairBlk = '';
+    if (cst) {
+      const bothOn = okInst(s) && okInst(cst), anyOn = s.state === 'on' || cst.state === 'on', one = (s.state === 'on') !== (cst.state === 'on');
+      pairBlk = `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${TEAL} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">${ic('mdi:link-variant', 12)} Application + intégration liées</div>${pLine(s)}${pLine(cst)}${one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${bothOn ? btn('pinst', id, 'Installer les deux', 'mdi:download-multiple', GRN) : ''}${anyOn ? btn('pread', id, 'Lu pour les deux', 'mdi:eye-check-outline', GRY) : ''}${btn('unlink', id, 'Délier', 'mdi:link-variant-off', GRY)}</div></div>`;
+    } else if (!prog && ['app', 'mkint', 'off', 'mkoth', 'dash'].indexOf(grpOf(s)) >= 0) {
+      const isA = grpOf(s) === 'app', open = window.__majLinkOpen === id;
+      const opts = open ? allU.filter(x => x.entity_id !== id && (grpOf(x) === 'app') !== isA && grpOf(x) !== 'ha' && grpOf(x) !== 'fw').sort((x, y) => sNm(x).localeCompare(sNm(y))).map(x => `<option value="${esc(x.entity_id)}">${esc(sNm(x))}${x.state === 'on' ? ' · à installer' : ''}</option>`).join('') : '';
+      pairBlk = `<div style="margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px">${btn('lkopen', id, isA ? 'Lier à une intégration' : 'Lier à une application', 'mdi:link-variant-plus', GRY)}${open ? `<select data-a="${esc(id)}" onchange="window.__majLinkPick(this)" style="max-width:100%;padding:5px 8px;border-radius:10px;font-size:12px;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color)"><option value="">Choisir…</option>${opts}</select>` : ''}</div>`;
+    }
+    const det = `<div style="padding:0 0 10px 38px">${bar}${rkChips}${infos}${prqBlk}${pairBlk}${notes ? `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>` : ''}${acts}</div>`;
     const dtl = `<details ${OPEN[id] ? 'open' : ''}>${sum}${det}</details>`;
     return `<div style="${i ? 'border-top:1px solid var(--divider-color);' : ''}${sel ? 'background:color-mix(in srgb, ' + GRN + ' 9%, transparent);' : ''}${window.__majPinRow(window.__majPins.has('upd:' + id))}${window.__majReadRow(rd)}border-left:3px solid ${kc};padding-left:8px;margin:1px 0">${dtl}</div>`;
   };
@@ -1342,6 +1395,33 @@ const build = (variables, hass) => {
     if (a.device_class === 'firmware') return 'fw';
     return 'off';
   };
+  /* paires application + intégration compagnon : détection par nom ou dépôt GitHub, puis liens manuels */
+  const normN = x => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[(][^)]*[)]/g, ' ').replace(/\b(mise a jour|update|add-?on|addon|app|application|integration|home assistant|hacs)\b/g, ' ').replace(/[^a-z0-9]/g, '');
+  const repoN = st => { const m = String((st.attributes || {}).release_url || '').match(/github[.]com[/][^/]+[/]([^/#?]+)/); return m ? normN(m[1].replace(/^(hassio-)?(addon|app|ha)-/i, '').replace(/[-_]/g, ' ')) : ''; };
+  const allU = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]);
+  const COMP = {}, PRIM = {};
+  {
+    const lnk = (window.__majLinks && window.__majLinks.s) || {};
+    const unl = x => { const o = COMP[x]; if (o) { delete COMP[o]; delete PRIM[o]; } delete COMP[x]; delete PRIM[x]; };
+    const link = (a, b) => { COMP[a] = b; COMP[b] = a; PRIM[a] = a; PRIM[b] = a; };
+    if (v.auto_pairs !== false) {
+      const apps = allU.filter(x => grpOf(x) === 'app'), ints = allU.filter(x => { const g = grpOf(x); return g !== 'app' && g !== 'ha' && g !== 'fw'; });
+      const cand = {}, inv = {};
+      apps.forEach(A => {
+        const ka = normN((A.attributes || {}).title || (A.attributes || {}).friendly_name);
+        if (ka.length < 4) return;
+        cand[A.entity_id] = ints.filter(I => { const ki = normN((I.attributes || {}).title || (I.attributes || {}).friendly_name), kr = repoN(I); return ki === ka || kr === ka || (Math.min(ki.length, ka.length) >= 8 && (ki.indexOf(ka) === 0 || ka.indexOf(ki) === 0)); }).map(I => I.entity_id);
+        cand[A.entity_id].forEach(i => { (inv[i] = inv[i] || []).push(A.entity_id); });
+      });
+      Object.keys(cand).forEach(a => { if (cand[a].length === 1 && inv[cand[a][0]].length === 1) link(a, cand[a][0]); });
+    }
+    Object.keys(lnk).forEach(a => {
+      const b = lnk[a];
+      if (!hass.states[a]) return;
+      unl(a);
+      if (b && hass.states[b]) { unl(b); link(a, b); }
+    });
+  }
   const FLT = window.__majF || 'all', SRT = window.__majS || 'grp';
   const inProg = s => ((s.attributes || {}).in_progress ? 1 : 0);
   const nmOf = s => String((s.attributes || {}).friendly_name || s.entity_id);
@@ -1369,6 +1449,7 @@ const build = (variables, hass) => {
   if (SRT === 'sev') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (sevOf(y) - sevOf(x)) || nmOf(x).localeCompare(nmOf(y)));
   else if (SRT === 'rec') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (Date.parse(y.last_changed) - Date.parse(x.last_changed)));
   else if (SRT === 'nom') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || nmOf(x).localeCompare(nmOf(y)));
+  { const inF = {}; listF.forEach(x => { inF[x.entity_id] = 1; }); listF = listF.filter(x => !(COMP[x.entity_id] && PRIM[x.entity_id] !== x.entity_id && inF[PRIM[x.entity_id]])); }
   listF = listF.filter(s => window.__majPins.has('upd:' + s.entity_id)).concat(listF.filter(s => !window.__majPins.has('upd:' + s.entity_id)));
   const chipF = (act, k, t, on, cn) => `<span data-maj="${act}" data-mid="${k}" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${on ? '#fff' : 'var(--primary-text-color)'};background:${on ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'}">${esc(t)}${cn === undefined ? '' : ' ' + cn}</span>`;
   const fltHtml = v.show_filters !== false ? FL.filter(f => !window.__majHid(v, f[0]) && (f[0] === 'all' || fc[f[0]] || f[0] === flt)).map(f => chipF('flt', f[0], f[1], flt === f[0], fc[f[0]])).join('') : '';
@@ -1388,7 +1469,7 @@ const build = (variables, hass) => {
   const planHtml = planBits.length && v.show_plan !== false ? `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:8px"><span style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">À prévoir</span>${planBits.join('')}</div>` : '';
   const body = gHtml + emptyF + skHtml;
   const RN = window.__majRun || null;
-  const nSel = list.filter(x => SEL[x.entity_id] && !(x.attributes || {}).in_progress && canInst(x)).length;
+  const nSel = expandSel(hass).length;
   const nPreL = list.filter(isPre).length, nPreSel = list.filter(x => isPre(x) && SEL[x.entity_id] && !(x.attributes || {}).in_progress && canInst(x)).length;
   const lnk = (act, t) => `<span data-maj="${act}" style="cursor:pointer;user-select:none;font-size:11.5px;font-weight:800;padding:3px 8px;color:${mixC(BLU)}">${t}</span>`;
   const bigBase = 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:10px;padding:14px 12px;border-radius:14px;font-size:15px;font-weight:800;letter-spacing:.2px;user-select:none;touch-action:manipulation;';
@@ -1397,12 +1478,12 @@ const build = (variables, hass) => {
   else if (n) runHtml = `<div data-maj="runsel" style="${bigBase}cursor:${nSel ? 'pointer' : 'default'};color:${nSel ? '#fff' : 'var(--secondary-text-color)'};background:${nSel ? GRN : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'};${nSel ? 'box-shadow:0 2px 8px color-mix(in srgb, ' + GRN + ' 45%, transparent)' : ''}">${ic('mdi:download-multiple', 22)}<span>${nSel ? 'Mettre à jour (' + nSel + (nPreSel ? ' · dont ' + nPreSel + ' pré-version' + (nPreSel > 1 ? 's' : '') : '') + ')' : 'Cocher des lignes à mettre à jour'}</span></div><div style="display:flex;justify-content:flex-end;gap:4px;margin-top:2px">${lnk('selall', 'Tout cocher')}${nPreL ? lnk('selstable', 'Tout sauf pré-versions') : ''}${nPreSel ? lnk('unpre', 'Décocher les pré-versions') : ''}${nSel ? lnk('selnone', 'Tout décocher') : ''}</div>`;
   if (RN && !RN.on && (RN.err.length || RN.ok)) runHtml += `<div style="margin-top:6px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ${RN.err.length ? RED : GRN} 12%, transparent)">${RN.ok ? '<div><b>' + RN.ok + ' mise' + (RN.ok > 1 ? 's' : '') + ' à jour lancée' + (RN.ok > 1 ? 's' : '') + '</b></div>' : ''}${RN.err.map(x => '<div style="color:' + mixC(RED) + '">Échec : ' + esc(x) + '</div>').join('')}</div>`;
   fetchRep();
-  return `<style>summary::-webkit-details-marker{display:none}@keyframes majspin{to{transform:rotate(360deg)}}</style><div class="maj-root" style="${BOX}">${head}${planHtml}${ctlHtml}${n ? window.__majReadAllBar('maj', 'upd', listF.map(x => 'upd:' + x.entity_id + '@' + (x.attributes || {}).latest_version), v) : ''}${runHtml}<div data-rep="restart">${repBlock('restart')}</div><div style="margin-top:4px">${body}</div><div data-rep="removed">${repBlock('removed')}</div></div>`;
+  return `<style>summary::-webkit-details-marker{display:none}@keyframes majspin{to{transform:rotate(360deg)}}</style><div class="maj-root" style="${BOX}">${head}${planHtml}${ctlHtml}${n ? window.__majReadAllBar('maj', 'upd', listF.reduce((o, x) => { o.push('upd:' + x.entity_id + '@' + (x.attributes || {}).latest_version); const c = hass.states[COMP[x.entity_id]]; if (c && c.state === 'on' && PRIM[x.entity_id] === x.entity_id) o.push('upd:' + c.entity_id + '@' + (c.attributes || {}).latest_version); return o; }, []), v) : ''}${runHtml}<div data-rep="restart">${repBlock('restart')}</div><div style="margin-top:4px">${body}</div><div data-rep="removed">${repBlock('removed')}</div></div>`;
 };
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
   if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();

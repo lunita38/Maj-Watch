@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 1.6
+
+### Nouveau
+- **Application + intégration compagnon** : la carte Mises à jour repère les paires (même nom, ou même dépôt GitHub que l'intégration) et les regroupe sur une seule ligne, avec une pastille « Liée ». La ligne dépliée montre les deux versions et leur état, un bouton « Installer les deux », un bouton « Lu pour les deux » et un bouton « Délier ». Quand un seul des deux a une mise à jour, un bandeau prévient que l'autre n'est peut-être pas prête. La case à cocher et « Mettre à jour (N) » installent aussi le compagnon, dans l'ordre choisi.
+- **Liens manuels** : sur une ligne sans compagnon, « Lier à une intégration » (ou à une application) propose la liste ; « Délier » mémorise le choix, la détection automatique ne remet pas la paire. Les liens sont enregistrés sur le serveur (nouvelle donnée `majlinks`, comprise dans l'export et l'import) et partagés entre appareils.
+- Options de la carte : `auto_pairs` (détection automatique, activée par défaut) et `pair_order` (installer l'application ou l'intégration en premier, application par défaut).
+
 ## 1.5.1
 
 ### Nouveau
