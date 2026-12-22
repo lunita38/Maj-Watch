@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Nouveau
+- **Filtres « Non lu / Lu » partout où la lecture est gérée** : Mises à jour (nouveau « Lues », « Non lues » existait déjà), Pré-versions, Projets abandonnés, Notes, et Dépréciations (rangée « Lecture »). Disponibles aussi comme filtre au chargement et dans la liste des filtres masquables de chaque éditeur.
+
 ## 1.5
 
 ### Modifié
