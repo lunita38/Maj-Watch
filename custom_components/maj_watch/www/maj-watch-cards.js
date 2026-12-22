@@ -9,6 +9,21 @@ window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, J
 window.__majBrkRx = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
 window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit[ée]|incompatibilit[ée]s?)/gi, m => '<span style="display:inline-block;padding:0 6px;margin:0 1px;border-radius:6px;font-weight:900;letter-spacing:.2px;line-height:1.5;color:#fff;background:hsl(6, 85%, 50%);box-shadow:0 0 0 1px color-mix(in srgb, hsl(6, 85%, 50%) 50%, transparent)">' + m + '</span>');
 
+window.__majCopy = el => {
+  try {
+    const pre = el.parentNode && el.parentNode.parentNode ? el.parentNode.parentNode.querySelector('pre') : null;
+    const tx = pre ? pre.textContent : '';
+    const done = ok => { el.textContent = ok ? 'Copié ✓' : 'Échec'; clearTimeout(el.__t); el.__t = setTimeout(() => { el.textContent = 'Copier'; }, 1800); };
+    const old = () => {
+      const ta = document.createElement('textarea');
+      ta.value = tx; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, tx.length);
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
+      ta.remove(); done(ok);
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(tx).then(() => done(true)).catch(old); else old();
+  } catch (e) { }
+};
 /* Rendu fidèle d'un changelog (Markdown) : blocs de code, images, liens, listes imbriquées, citations, tableaux. */
 window.__majMd = (md, o) => {
   o = o || {};
@@ -17,6 +32,7 @@ window.__majMd = (md, o) => {
   const TR = [[/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé'], [/Deprecated/g, 'Obsolète'], [/Updated/g, 'Mis à jour']];
   const tr = s => { TR.forEach(t => { s = s.replace(t[0], t[1]); }); return s; };
   const okUrl = u => /^https?:[/][/]/i.test(u) || /^[/][^/]/.test(u);
+  const okImg = u => /^https:[/][/]/i.test(u) || /^[/][^/]/.test(u);
   const absUrl = u => /^[/][^/]/.test(u) ? (o.base || 'https://github.com') + u : u;
   const plain = (s, tt) => { s = tt ? tr(s) : s; return window.__majBrk(o.txt ? o.txt(s) : esc(s)); };
   const A = (u, inner) => '<a href="' + esc(absUrl(u)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);text-decoration:underline;word-break:break-word">' + inner + '</a>';
@@ -33,8 +49,9 @@ window.__majMd = (md, o) => {
       out += plain(s.slice(pos, m.index), tt);
       pos = m.index + m[0].length;
       if (m[1]) out += '<code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;padding:0 4px;border-radius:5px;background:color-mix(in srgb, var(--primary-text-color) 10%, transparent)">' + esc(m[2].trim()) + '</code>';
-      else if (m[4] && okUrl(m[4])) out += IMG(m[4], m[3], m[5]);
-      else if (m[7] && okUrl(m[7])) out += IMG(m[7], m[6]);
+      else if (m[4] && okImg(m[4])) out += IMG(m[4], m[3], okUrl(m[5]) ? m[5] : '');
+      else if (m[7] && okImg(m[7])) out += IMG(m[7], m[6]);
+      else if (m[4] || m[7]) out += '<i>' + esc(m[3] || m[6] || 'image non affichée') + '</i>';
       else if (m[9] && okUrl(m[9])) out += A(m[9], depth > 2 ? esc(m[8]) : inl(m[8], tt, (depth || 0) + 3));
       else if (m[10]) {
         const u = m[10].replace(/[.,;:!?]+$/, ''), tail = m[10].slice(u.length);
@@ -71,7 +88,7 @@ window.__majMd = (md, o) => {
       while (i < L.length && !new RegExp('^\\s*' + (fe === '`' ? '`' : '~') + '{' + m[2].length + ',}\\s*$').test(L[i])) { buf.push(L[i].slice(Math.min(ind, (/^\s*/.exec(L[i])[0] || '').length))); i++; }
       i++;
       while (buf.length && !buf[buf.length - 1].trim()) buf.pop();
-      out.push('<div style="margin:4px 0;border-radius:8px;overflow:hidden;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent);border:1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent)">' + (m[3] ? '<div style="padding:2px 8px;font-size:9.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 6%, transparent)">' + esc(m[3]) + '</div>' : '') + '<pre style="margin:0;padding:6px 8px;' + M + ';font-size:11px;line-height:1.4;white-space:pre;overflow-x:auto;-webkit-overflow-scrolling:touch;color:var(--primary-text-color);user-select:text">' + esc(buf.join(NL)) + '</pre></div>');
+      out.push('<div style="margin:4px 0;border-radius:8px;overflow:hidden;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent);border:1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent)">' + '<div style="display:flex;align-items:center;gap:6px;padding:2px 4px 2px 8px;font-size:9.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 6%, transparent)"><span style="flex:1;min-width:0">' + esc(m[3] || 'code') + '</span><span role="button" onclick="window.__majCopy(this)" style="flex:none;cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:10px;font-size:10.5px;font-weight:800;letter-spacing:.2px;text-transform:none;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-text-color) 12%, transparent)">Copier</span></div>' + '<pre style="margin:0;padding:6px 8px;' + M + ';font-size:11px;line-height:1.4;white-space:pre;overflow-x:auto;-webkit-overflow-scrolling:touch;color:var(--primary-text-color);user-select:text">' + esc(buf.join(NL)) + '</pre></div>');
       continue;
     }
     if (!tl) { flush(); i++; continue; }
