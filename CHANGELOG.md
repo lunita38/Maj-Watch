@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.6
 
 ### Nouveau
 - **Application + intégration compagnon** : la carte Mises à jour repère les paires (même nom, ou même dépôt GitHub que l'intégration) et les regroupe sur une seule ligne, avec une pastille « Liée ». La ligne dépliée montre les deux versions et leur état, un bouton « Installer les deux », un bouton « Lu pour les deux » et un bouton « Délier ». Quand un seul des deux a une mise à jour, un bandeau prévient que l'autre n'est peut-être pas prête. La case à cocher et « Mettre à jour (N) » installent aussi le compagnon, dans l'ordre choisi.
