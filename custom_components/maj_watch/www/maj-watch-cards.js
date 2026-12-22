@@ -9,6 +9,131 @@ window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, J
 window.__majBrkRx = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
 window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit[ée]|incompatibilit[ée]s?)/gi, m => '<span style="display:inline-block;padding:0 6px;margin:0 1px;border-radius:6px;font-weight:900;letter-spacing:.2px;line-height:1.5;color:#fff;background:hsl(6, 85%, 50%);box-shadow:0 0 0 1px color-mix(in srgb, hsl(6, 85%, 50%) 50%, transparent)">' + m + '</span>');
 
+window.__majCopy = el => {
+  try {
+    const pre = el.parentNode && el.parentNode.parentNode ? el.parentNode.parentNode.querySelector('pre') : null;
+    const tx = pre ? pre.textContent : '';
+    const done = ok => { el.textContent = ok ? 'Copié ✓' : 'Échec'; clearTimeout(el.__t); el.__t = setTimeout(() => { el.textContent = 'Copier'; }, 1800); };
+    const old = () => {
+      const ta = document.createElement('textarea');
+      ta.value = tx; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+      document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, tx.length);
+      let ok = false; try { ok = document.execCommand('copy'); } catch (e) { }
+      ta.remove(); done(ok);
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(tx).then(() => done(true)).catch(old); else old();
+  } catch (e) { }
+};
+/* Rendu fidèle d'un changelog (Markdown) : blocs de code, images, liens, listes imbriquées, citations, tableaux. */
+window.__majMd = (md, o) => {
+  o = o || {};
+  const NL = String.fromCharCode(10);
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const TR = [[/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé'], [/Deprecated/g, 'Obsolète'], [/Updated/g, 'Mis à jour']];
+  const tr = s => { TR.forEach(t => { s = s.replace(t[0], t[1]); }); return s; };
+  const okUrl = u => /^https?:[/][/]/i.test(u) || /^[/][^/]/.test(u);
+  const okImg = u => /^https:[/][/]/i.test(u) || /^[/][^/]/.test(u);
+  const absUrl = u => /^[/][^/]/.test(u) ? (o.base || 'https://github.com') + u : u;
+  const plain = (s, tt) => { s = tt ? tr(s) : s; return window.__majBrk(o.txt ? o.txt(s) : esc(s)); };
+  const A = (u, inner) => '<a href="' + esc(absUrl(u)) + '" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);text-decoration:underline;word-break:break-word">' + inner + '</a>';
+  const IMG = (u, alt, wrap) => {
+    const small = /shields[.]io|badge|img[.]shields|githubusercontent[.]com[/].*badge|travis-ci|codecov|status[.]svg/i.test(u);
+    const im = '<img src="' + esc(absUrl(u)) + '" alt="' + esc(alt) + '" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.display=\'none\'" style="' + (small ? 'height:18px;vertical-align:middle;margin:1px 2px' : 'display:block;max-width:100%;height:auto;margin:4px 0;border-radius:8px') + '">';
+    return wrap ? A(wrap, im) : A(u, im);
+  };
+  const RX = /(`+)([^`][^]*?)\1(?!`)|\[!\[([^\]]*)\]\(([^)\s]+)[^)]*\)\]\(([^)\s]+)[^)]*\)|!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)|(https?:[/][/][^\s<>)\]]+)|\*\*([^*][^]*?)\*\*|__([^_][^]*?)__|~~([^~]+)~~|(?<![\w*])\*([^*\s][^*]*?)\*(?![\w*])|(?<![\w_])_([^_\s][^_]*?)_(?![\w_])/g;
+  const inl = (s, tt, depth) => {
+    let out = '', pos = 0, m;
+    const re = new RegExp(RX.source, 'g');
+    while ((m = re.exec(s))) {
+      out += plain(s.slice(pos, m.index), tt);
+      pos = m.index + m[0].length;
+      if (m[1]) out += '<code style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em;padding:0 4px;border-radius:5px;background:color-mix(in srgb, var(--primary-text-color) 10%, transparent)">' + esc(m[2].trim()) + '</code>';
+      else if (m[4] && okImg(m[4])) out += IMG(m[4], m[3], okUrl(m[5]) ? m[5] : '');
+      else if (m[7] && okImg(m[7])) out += IMG(m[7], m[6]);
+      else if (m[4] || m[7]) out += '<i>' + esc(m[3] || m[6] || 'image non affichée') + '</i>';
+      else if (m[9] && okUrl(m[9])) out += A(m[9], depth > 2 ? esc(m[8]) : inl(m[8], tt, (depth || 0) + 3));
+      else if (m[10]) {
+        const u = m[10].replace(/[.,;:!?]+$/, ''), tail = m[10].slice(u.length);
+        const sh = u.replace(/^https?:[/][/](www[.])?/, '').replace(/github[.]com[/]/, '');
+        out += A(u, esc(sh.length > 46 ? sh.slice(0, 22) + '…' + sh.slice(-20) : sh)) + esc(tail);
+      }
+      else if (m[11]) out += '<b>' + inl(m[11], tt, (depth || 0) + 1) + '</b>';
+      else if (m[12]) out += '<b>' + inl(m[12], tt, (depth || 0) + 1) + '</b>';
+      else if (m[13]) out += '<s>' + inl(m[13], tt, (depth || 0) + 1) + '</s>';
+      else if (m[14] || m[15]) out += '<i>' + inl(m[14] || m[15], tt, (depth || 0) + 1) + '</i>';
+      else out += esc(m[0]);
+    }
+    return out + plain(s.slice(pos), tt);
+  };
+  let t = String(window.__majFr(md || ''));
+  t = t.replace(/<!--[^]*?-->/g, '').replace(/\r/g, '')
+    .replace(/<img\b[^>]*?\bsrc=["']([^"']+)["'][^>]*?(?:\balt=["']([^"']*)["'])?[^>]*>/gi, (x, u, a) => '![' + (a || '') + '](' + u + ')')
+    .replace(/<a\b[^>]*?\bhref=["']([^"']+)["'][^>]*>([^]*?)<[/]a>/gi, (x, u, a) => /^\s*(!\[|<)/.test(a) ? '[' + a.trim() + '](' + u + ')' : '[' + a.replace(/<[^>]+>/g, '') + '](' + u + ')')
+    .replace(/<br\s*[/]?>/gi, NL).replace(/<summary[^>]*>([^]*?)<[/]summary>/gi, (x, a) => NL + '**' + a.replace(/<[^>]+>/g, '').trim() + '**' + NL)
+    .replace(/<li[^>]*>/gi, NL + '- ').replace(/<(?:b|strong)>([^]*?)<[/](?:b|strong)>/gi, '**$1**').replace(/<(?:i|em)>([^]*?)<[/](?:i|em)>/gi, '*$1*').replace(/<code>([^]*?)<[/]code>/gi, '`$1`')
+    .replace(/<h([1-6])[^>]*>([^]*?)<[/]h\1>/gi, (x, n, a) => NL + '#'.repeat(+n) + ' ' + a.replace(/<[^>]+>/g, '') + NL)
+    .replace(/<[/]?(?:p|div|ul|ol|details|center|table|thead|tbody|tr|td|th|span|font|sup|sub|kbd|hr|blockquote)\b[^>]*>/gi, NL);
+  const L = t.split(NL), out = [];
+  const M = 'font-family:ui-monospace,Menlo,Consolas,monospace';
+  let i = 0, para = [];
+  const flush = () => { if (para.length) { out.push('<div style="font-size:11.5px;line-height:1.45;color:var(--primary-text-color);padding:2px 0;min-width:0;overflow-wrap:anywhere">' + para.map(x => inl(x, true, 0)).join('<br>') + '</div>'); para = []; } };
+  while (i < L.length) {
+    const l = L[i], tl = l.trim();
+    let m;
+    if ((m = /^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)/.exec(l))) {
+      flush();
+      const ind = m[1].length, fe = m[2][0], buf = [];
+      i++;
+      while (i < L.length && !new RegExp('^\\s*' + (fe === '`' ? '`' : '~') + '{' + m[2].length + ',}\\s*$').test(L[i])) { buf.push(L[i].slice(Math.min(ind, (/^\s*/.exec(L[i])[0] || '').length))); i++; }
+      i++;
+      while (buf.length && !buf[buf.length - 1].trim()) buf.pop();
+      out.push('<div style="margin:4px 0;border-radius:8px;overflow:hidden;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent);border:1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent)">' + '<div style="display:flex;align-items:center;gap:6px;padding:2px 4px 2px 8px;font-size:9.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);background:color-mix(in srgb, var(--primary-text-color) 6%, transparent)"><span style="flex:1;min-width:0">' + esc(m[3] || 'code') + '</span><span role="button" onclick="window.__majCopy(this)" style="flex:none;cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:10px;font-size:10.5px;font-weight:800;letter-spacing:.2px;text-transform:none;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-text-color) 12%, transparent)">Copier</span></div>' + '<pre style="margin:0;padding:6px 8px;' + M + ';font-size:11px;line-height:1.4;white-space:pre;overflow-x:auto;-webkit-overflow-scrolling:touch;color:var(--primary-text-color);user-select:text">' + esc(buf.join(NL)) + '</pre></div>');
+      continue;
+    }
+    if (!tl) { flush(); i++; continue; }
+    if (/^([-*_])(\s*\1){2,}$/.test(tl) || /^={3,}$/.test(tl)) { flush(); out.push('<div style="height:1px;margin:5px 0;background:var(--divider-color)"></div>'); i++; continue; }
+    if ((m = /^\s{0,3}(#{1,6})\s*(.*?)\s*#*\s*$/.exec(l))) {
+      flush();
+      const lv = m[1].length;
+      out.push('<div style="font-size:' + (lv <= 2 ? 12 : 11.5) + 'px;font-weight:800;margin-top:7px;padding:1px 0;color:var(--primary-text-color)">' + inl(m[2], true, 0) + '</div>');
+      i++; continue;
+    }
+    if (/^\s*[|]/.test(l) && i + 1 < L.length && /^\s*[|]?\s*:?-{2,}/.test(L[i + 1])) {
+      flush();
+      const rows = [];
+      while (i < L.length && /^\s*[|]/.test(L[i])) { rows.push(L[i]); i++; }
+      const cells = r => r.trim().replace(/^[|]/, '').replace(/[|]$/, '').split('|').map(c => c.trim());
+      const hd = cells(rows[0]), body = rows.slice(2).map(cells);
+      out.push('<div style="margin:4px 0;overflow-x:auto;-webkit-overflow-scrolling:touch"><table style="border-collapse:collapse;font-size:11px;color:var(--primary-text-color)"><tr>' + hd.map(c => '<th style="text-align:left;padding:2px 8px;border-bottom:1px solid var(--divider-color);white-space:nowrap">' + inl(c, false, 0) + '</th>').join('') + '</tr>' + body.map(r => '<tr>' + r.map(c => '<td style="padding:2px 8px;border-bottom:1px solid color-mix(in srgb, var(--divider-color) 60%, transparent);vertical-align:top">' + inl(c, false, 0) + '</td>').join('') + '</tr>').join('') + '</table></div>');
+      continue;
+    }
+    if (/^\s*>/.test(l)) {
+      flush();
+      const q = [];
+      while (i < L.length && /^\s*>/.test(L[i])) { q.push(L[i].replace(/^\s*>\s?/, '')); i++; }
+      out.push('<div style="margin:3px 0;padding:2px 0 2px 8px;border-left:3px solid color-mix(in srgb, var(--primary-text-color) 25%, transparent);font-size:11.5px;color:var(--secondary-text-color);overflow-wrap:anywhere">' + inl(q.join(' '), true, 0) + '</div>');
+      continue;
+    }
+    if ((m = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(l))) {
+      flush();
+      const lvl = Math.min(4, Math.floor(m[1].replace(/\t/g, '  ').length / 2));
+      let body = m[3];
+      const tk = /^\[([ xX])\]\s+/.exec(body);
+      if (tk) body = body.slice(tk[0].length);
+      i++;
+      while (i < L.length && L[i].trim() && /^\s{2,}\S/.test(L[i]) && !/^\s*([-*+]|\d+[.)])\s+/.test(L[i]) && !/^\s*(`{3,}|~{3,})/.test(L[i])) { body += ' ' + L[i].trim(); i++; }
+      const mk = /^\d/.test(m[2]) ? '<span style="flex:none;min-width:16px;color:var(--secondary-text-color);font-weight:700;text-align:right">' + esc(m[2]) + '</span>' : (tk ? '<span style="flex:none">' + (/[xX]/.test(tk[1]) ? '☑' : '☐') + '</span>' : '<span style="flex:none;color:var(--secondary-text-color)">' + (lvl ? '◦' : '•') + '</span>');
+      out.push('<div style="font-size:11.5px;line-height:1.45;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0 1px ' + lvl * 12 + 'px">' + mk + '<span style="min-width:0;flex:1;overflow-wrap:anywhere">' + inl(body, true, 0) + '</span></div>');
+      continue;
+    }
+    para.push(tl);
+    i++;
+  }
+  flush();
+  return out.join('');
+};
+
 window.__majFr = md => {
   const txt = String(md == null ? '' : md);
   const NL = String.fromCharCode(10);
@@ -993,7 +1118,7 @@ const build = (variables, hass) => {
     if (e.err) return `<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible.</div>`;
     const ls = clean(e.showAll && e.full != null ? e.full : e.text);
     const cutB = e.sl && e.sl.cut ? `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:10.5px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">${e.showAll ? 'Changelog complet (' + e.sl.total + ' versions)' : e.sl.n + ' version' + (e.sl.n > 1 ? 's' : '') + ' sur ' + e.sl.total + ' : de la ' + esc(e.sl.from) + ' à la ' + esc(e.sl.to)}</span><span data-maj="nall" data-mid="${esc(e.key)}" style="flex:none;cursor:pointer;touch-action:manipulation;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:800;color:${mixC(BLU)};background:color-mix(in srgb, ${BLU} 14%, transparent)">${e.showAll ? 'Seulement cette mise à jour' : 'Tout le changelog'}</span></div>` : '';
-    return cutB + (ls.length ? ls.map(l => l.h ? `<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">${window.__majBrk(esc(l.t))}</div>` : `<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">${l.b ? '<span>•</span>' : ''}<span style="min-width:0;word-break:break-word">${window.__majBrk(esc(l.t))}</span></div>`).join('') : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`);
+    return cutB + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`);
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -1563,7 +1688,7 @@ class MajPreCard extends HTMLElement {
       else if (tx === undefined) body = '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible' + (c && c.err ? ' (' + e(c.err) + ')' : '') + ' : ouvre les notes complètes.</div>';
       else {
         const ls = this._clean(tx);
-        body = ls.length ? ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + window.__majBrk(e(l.t)) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + window.__majBrk(e(l.t)) + '</span></div>').join('') : '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+        body = ls.length ? window.__majMd(tx) : '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
       }
       return '<div style="margin-top:6px"><div style="font-size:11px;font-weight:800;color:color-mix(in srgb, ' + PU_PUR + ' 85%, var(--primary-text-color))">' + e(p.tag) + ' <span style="font-weight:600;color:var(--secondary-text-color)">· ' + dfmt(p.at) + '</span></div>' + body + '</div>';
     }).join('');
@@ -2199,7 +2324,7 @@ class MajHistoCard extends HTMLElement {
     const ls = this._clean(n.text);
     if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
     this._hw = {};
-    const bodyH = ls.map(l => l.h ? '<div style="font-size:11px;font-weight:800;margin-top:5px;color:var(--primary-text-color)">' + window.__majBrk(this._hl(l.t)) + '</div>' : '<div style="font-size:11.5px;color:var(--primary-text-color);display:flex;gap:5px;padding:1px 0">' + (l.b ? '<span>•</span>' : '') + '<span style="min-width:0;word-break:break-word">' + window.__majBrk(this._hl(l.t)) + '</span></div>').join('');
+    const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
     return this._hwHtml() + bodyH;
   }
   async _loadNotes(ev) {
