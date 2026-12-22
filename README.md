@@ -19,9 +19,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 | Dépendance | Ce qu'elle apporte |
 |---|---|
 | Jeton GitHub (lecture seule, aucune permission) | Limite de 60 à 5 000 requêtes par heure, indicateurs de dépôt (archivé, renommé, issues). Se saisit uniquement dans l'intégration. |
-| Marketplace (HACS) | Suivi des éléments installés par le marketplace : pré-versions, projets abandonnés, alternatives. |
-| Applications Home Assistant (Supervisor) | Suivi des applications, paires application + intégration compagnon. |
-| Update Manager (`switch.update_manager`) | Le bouton « Lu » d'une mise à jour la déclare « prête » (`update_manager/force_ready`). |
+| Marketplace (composant `marketplace`, ex-HACS, intégré à Home Assistant depuis la 2026.11) | Suivi des éléments installés par le marketplace : pré-versions, projets abandonnés, alternatives. L'ancien HACS (`hacs`) est aussi reconnu. |
+| Applications Home Assistant (composant `hassio`, Supervisor) | Suivi des applications, paires application + intégration compagnon. |
+| Update Manager (intégration personnalisée `update_manager`, entité `switch.update_manager`) | Le bouton « Lu » d'une mise à jour la déclare « prête » (`update_manager/force_ready`). |
 | Spook | Les icônes `spook:` (marketplace, applications, firmware, ignorées). Sans lui, ces icônes sont vides. |
 | Entités `ai_task` (par exemple Google ou OpenAI, Home Assistant 2025.8 ou plus) | La traduction des changelogs. |
 | Composants standards de Home Assistant (Réparations, journal système, historique, vérification de la configuration) | Cartes Dépréciations, Historique et bouton de redémarrage. |
