@@ -6,9 +6,10 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.4.1
+## Dernière version : 1.5
 
-- **Mises à jour non installables** : plus de bouton « Installer », de case à cocher ni d'envoi à Update Manager pour les mises à jour qui ne s'installent pas depuis Home Assistant ; un message « Installation manuelle » l'indique.
+- **Changelogs fidèles à l'original** : blocs de code avec bouton « Copier », images d'illustration, liens, listes imbriquées, tableaux et citations, dans les cartes Mises à jour, Pré-versions et Dépréciations.
+- Images chargées en https seulement.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

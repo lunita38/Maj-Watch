@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.5
 
 ### Modifié
 - **Changelogs fidèles à l'original** : les notes de version gardent leur mise en page. Blocs de code (avec le langage, défilement horizontal), images d'illustration (à la largeur de la carte, badges en petit), liens cliquables, gras, italique, code en ligne, listes imbriquées et numérotées, cases à cocher, citations, tableaux et séparateurs. Appliqué aux cartes Mises à jour, Pré-versions et Dépréciations. Les alertes (sécurité, rupture de compatibilité, prérequis) sont toujours détectées dans le texte brut.
