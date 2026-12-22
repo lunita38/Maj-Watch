@@ -6,10 +6,9 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.5
+## Dernière version : 1.5.1
 
-- **Changelogs fidèles à l'original** : blocs de code avec bouton « Copier », images d'illustration, liens, listes imbriquées, tableaux et citations, dans les cartes Mises à jour, Pré-versions et Dépréciations.
-- Images chargées en https seulement.
+- **Filtres « Non lu / Lu »** dans toutes les cartes qui gèrent la lecture : Mises à jour, Pré-versions, Projets abandonnés, Notes et Dépréciations (rangée « Lecture »), y compris dans les éditeurs.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
