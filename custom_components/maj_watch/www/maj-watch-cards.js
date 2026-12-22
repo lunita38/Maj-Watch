@@ -134,6 +134,30 @@ window.__majMd = (md, o) => {
   return out.join('');
 };
 
+/* Traduction à la demande d'un changelog avec une entité « AI Task » de Home Assistant */
+window.__majTrLang = () => { const ha = document.querySelector('home-assistant'), h = ha && ha.hass; return String((h && ((h.locale && h.locale.language) || h.language)) || 'fr').split('-')[0]; };
+window.__majAiList = () => {
+  const ha = document.querySelector('home-assistant'), h = ha && ha.hass;
+  if (!h) return [];
+  return Object.keys(h.states).filter(id => id.indexOf('ai_task.') === 0 && h.states[id].state !== 'unavailable' && !/evaluation/i.test(id)).map(id => ({ id: id, name: String((h.states[id].attributes || {}).friendly_name || id) }));
+};
+window.__majTranslate = (hh, ai, text, lang) => {
+  let ln = lang; try { ln = new Intl.DisplayNames(['en'], { type: 'language' }).of(lang) || lang; } catch (e) { }
+  const src = String(text || '').slice(0, 15000);
+  const prompt = 'Translate the following software release notes (Markdown) into ' + ln + '. Rules: keep the Markdown structure exactly (headings, lists, tables, links, images, blank lines). Do NOT translate or change code blocks, inline code, URLs, version numbers, entity ids, file names, configuration keys, product names or user names. Reply with the translated Markdown only, without any comment.\n\n---\n' + src;
+  return hh.callWS({ type: 'call_service', domain: 'ai_task', service: 'generate_data', service_data: { entity_id: ai, task_name: 'Traduction du changelog', instructions: prompt }, return_response: true })
+    .then(r => { const d = r && r.response && r.response.data; if (typeof d !== 'string' || !d.trim()) throw new Error('réponse vide'); return d; });
+};
+window.__majTrCache = {
+  get: k => { try { return JSON.parse(localStorage.getItem('majtr_' + k) || 'null'); } catch (e) { return null; } },
+  set: (k, v) => {
+    try {
+      const ix = JSON.parse(localStorage.getItem('majtr_ix') || '[]').filter(x => x !== k); ix.push(k);
+      while (ix.length > 40) localStorage.removeItem('majtr_' + ix.shift());
+      localStorage.setItem('majtr_ix', JSON.stringify(ix)); localStorage.setItem('majtr_' + k, JSON.stringify(v));
+    } catch (e) { }
+  }
+};
 window.__majFr = md => {
   const txt = String(md == null ? '' : md);
   const NL = String.fromCharCode(10);
@@ -1067,9 +1091,22 @@ const build = (variables, hass) => {
       majRefresh();
     } else if (a === 'readall') {
       window.__majReadAllRun(id, el.getAttribute('data-on') === '1', hh);
+    } else if (a === 'tr' || a === 'trsw') {
+      const ne = NOTES[id];
+      if (!ne) return;
+      const refreshN = () => deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); });
+      if (a === 'trsw') { ne.showTr = !ne.showTr; refreshN(); return; }
+      const ai = el.getAttribute('data-ai'), lang = window.__majTrLang(), srcT = ne.showAll && ne.full != null ? ne.full : ne.text;
+      const aiN = (window.__majAiList().filter(x => x.id === ai)[0] || { name: ai }).name, ck = lang + '_' + ai + '_' + ne.key + (ne.showAll ? '_all' : '');
+      const hit = window.__majTrCache.get(ck);
+      if (hit && hit.text) { ne.tr = { text: hit.text, ai: ai, name: aiN }; ne.showTr = true; refreshN(); return; }
+      if (!window.confirm('Envoyer ce changelog à « ' + aiN + ' » pour le traduire (' + lang + ') ? Le texte part chez le fournisseur de cette IA et peut consommer ton quota.')) return;
+      ne.tr = { loading: true, ai: ai, name: aiN }; refreshN();
+      window.__majTranslate(hh, ai, srcT, lang).then(t => { window.__majTrCache.set(ck, { text: t, at: Date.now() }); ne.tr = { text: t, ai: ai, name: aiN }; ne.showTr = true; refreshN(); })
+        .catch(er => { ne.tr = { err: String((er && er.message) || er), ai: ai, name: aiN }; ne.showTr = false; refreshN(); });
     } else if (a === 'nall') {
       const ne = NOTES[id];
-      if (ne) { ne.showAll = !ne.showAll; deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); }); }
+      if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); }); }
     } else if (a === 'task') {
       window.__majTasks.edit(id, el.getAttribute('data-ver'), el.getAttribute('data-nm'));
     } else if (a === 'tdone') {
@@ -1175,7 +1212,16 @@ const build = (variables, hass) => {
     if (e.err) return `<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible.</div>`;
     const ls = clean(e.showAll && e.full != null ? e.full : e.text);
     const cutB = e.sl && e.sl.cut ? `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:10.5px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">${e.showAll ? 'Changelog complet (' + e.sl.total + ' versions)' : e.sl.n + ' version' + (e.sl.n > 1 ? 's' : '') + ' sur ' + e.sl.total + ' : de la ' + esc(e.sl.from) + ' à la ' + esc(e.sl.to)}</span><span data-maj="nall" data-mid="${esc(e.key)}" style="flex:none;cursor:pointer;touch-action:manipulation;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:800;color:${mixC(BLU)};background:color-mix(in srgb, ${BLU} 14%, transparent)">${e.showAll ? 'Seulement cette mise à jour' : 'Tout le changelog'}</span></div>` : '';
-    return cutB + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`);
+    const ais = window.__majAiList(), tr = e.tr || {};
+    const trBtn = (act, t, ex) => `<span data-maj="${act}" data-mid="${esc(e.key)}" ${ex || ''} style="cursor:pointer;touch-action:manipulation;user-select:none;padding:2px 9px;border-radius:10px;font-size:10.5px;font-weight:800;color:${mixC(BLU)};background:color-mix(in srgb, ${BLU} 14%, transparent)">${esc(t)}</span>`;
+    let trRow = '';
+    if (ls.length && (v.show_translate !== false)) {
+      if (tr.loading) trRow = `<div style="margin-bottom:4px;font-size:10.5px;color:var(--secondary-text-color)">Traduction en cours avec ${esc(tr.name || tr.ai)}… (peut prendre une minute)</div>`;
+      else if (e.showTr && tr.text) trRow = `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:10.5px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">Traduction automatique (${esc(tr.name || tr.ai)}) : peut contenir des erreurs.</span>${trBtn('trsw', 'Voir l’original')}</div>`;
+      else if (ais.length) trRow = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px"><span style="font-size:10.5px;color:var(--secondary-text-color)">Traduire avec</span>${ais.map(x => trBtn('tr', x.name, 'data-ai="' + esc(x.id) + '"')).join('')}${tr.text ? trBtn('trsw', 'Voir la dernière traduction') : ''}${tr.err ? `<span style="flex:1 0 100%;font-size:10.5px;color:var(--error-color)">Traduction impossible : ${esc(tr.err)}</span>` : ''}</div>`;
+    }
+    if (e.showTr && tr.text) return cutB + trRow + window.__majMd(tr.text);
+    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`);
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -1500,7 +1546,7 @@ const build = (variables, hass) => {
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
   if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();
