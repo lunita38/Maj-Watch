@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.7
 
 ### Nouveau
 - **Traduction des changelogs avec une IA** : dans le bloc Changelog de la carte Mises à jour, un bouton « Traduire avec … » par entité `ai_task` de Home Assistant (pas de choix par défaut, les entités « évaluation » sont ignorées). Rien n'est envoyé sans ton accord (confirmation). La consigne demande de garder tels quels les blocs de code, le code en ligne, les liens, les versions et les noms d'entités. Le résultat s'affiche avec le même rendu que les changelogs, avec la mention « Traduction automatique » et « Voir l'original ». La traduction est gardée sur l'appareil (40 au maximum) : un second appui est instantané. Langue visée : celle de Home Assistant. Option `show_translate` pour masquer la fonction.

@@ -6,10 +6,9 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.6.1
+## Dernière version : 1.7
 
-- **« Attendre l'autre »** pour les paires application + intégration : l'élément est lu mais pas envoyé à Update Manager, et sa mise à jour reste ignorée jusqu'à l'arrivée de celle de l'autre ; « Lu pour les deux » les envoie alors ensemble.
-- « Lu pour les deux » envoie aussi à Update Manager un élément déjà lu.
+- **Traduction des changelogs avec une IA** : un bouton par entité `ai_task` de Home Assistant dans le bloc Changelog, avec confirmation avant envoi, code et liens préservés, mention « Traduction automatique », retour à l'original et cache local. Option `show_translate`.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
