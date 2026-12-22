@@ -976,6 +976,9 @@ const build = (variables, hass) => {
     });
     return hits.filter(el => el.getAttribute('data-maj') !== 'toggle')[0] || hits[0] || null;
   };
+  /* élément « en attente » : lu et ignoré dans HA jusqu'à la mise à jour de son compagnon (mémorisé côté serveur) */
+  const waiting = id => { const w = ((window.__majLinks && window.__majLinks.s) || {})['wait:' + id], st = hass.states[id]; return !!(w && st && st.state !== 'on' && String((st.attributes || {}).latest_version) === w); };
+  const stopWait = (hh, id) => { hh.callService('update', 'clear_skipped', { entity_id: id }).catch(() => { }); window.__majLinks.patch({}, ['wait:' + id]); };
   const okInst = st => !!(st && st.state === 'on' && !(st.attributes || {}).in_progress && canInst(st));
   /* sélection étendue aux compagnons (application + intégration), dans l'ordre choisi */
   const expandSel = hh => {
@@ -1031,17 +1034,31 @@ const build = (variables, hass) => {
           .catch(er => window.__majToast('Update Manager n’a pas pu marquer ' + nm0 + ' prête : ' + String((er && er.message) || er)));
       }
     } else if (a === 'pinst') {
-      const pr = PRIM[id], q = COMP[pr], seq = (v.pair_order === 'integration' ? [q, pr] : [pr, q]).filter(x => okInst(hh.states[x]));
+      const pr = PRIM[id], q = COMP[pr], seq = (v.pair_order === 'integration' ? [q, pr] : [pr, q]).filter(x => okInst(hh.states[x]) || (waiting(x) && canInst(hh.states[x])));
       const nmS = x => String((hh.states[x].attributes || {}).friendly_name || x).replace(/ (Mise à jour|Update)$/i, '');
       if (seq.length && window.confirm('Installer ' + seq.map(nmS).join(' puis ') + ' ?')) {
+        seq.filter(waiting).forEach(x => stopWait(hh, x));
         (async () => { for (let k = 0; k < seq.length; k++) { try { await hh.callService('update', 'install', { entity_id: seq[k] }); } catch (e) { window.__majToast('Échec pour ' + nmS(seq[k]) + ' : ' + String((e && e.message) || e)); break; } } })();
       }
     } else if (a === 'pread') {
-      const ents = [PRIM[id], COMP[PRIM[id]]].filter(x => x && hh.states[x] && hh.states[x].state === 'on');
+      const ents = [PRIM[id], COMP[PRIM[id]]].filter(x => x && hh.states[x] && (hh.states[x].state === 'on' || waiting(x)));
       const keys = ents.map(x => 'upd:' + x + '@' + (hh.states[x].attributes || {}).latest_version), on = !keys.every(k => window.__majRead.has(k));
       const rr = window.__majRead.bulk(keys, on);
-      if (on && hh.states['switch.update_manager']) rr.set.forEach(k => { const m = /^upd:([^@]+)@(.*)$/.exec(k); if (m && canInst(hh.states[m[1]])) hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] }).catch(() => { }); });
+      if (on) ents.filter(waiting).forEach(x => stopWait(hh, x));
+      if (on && hh.states['switch.update_manager']) ents.forEach(x => { if (canInst(hh.states[x])) hh.callWS({ type: 'update_manager/force_ready', entity_id: x, to_version: String((hh.states[x].attributes || {}).latest_version) }).catch(() => { }); });
       window.__majToast(on ? 'Les deux sont marquées lues' : 'Les deux sont remises non lues');
+    } else if (a === 'pwait') {
+      const st = hh.states[id];
+      if (!st || st.state !== 'on') return;
+      const ver = String((st.attributes || {}).latest_version), key = 'upd:' + id + '@' + ver, nm0 = String((st.attributes || {}).friendly_name || id).replace(/ (Mise à jour|Update)$/i, '');
+      window.__majRead.bulk([key], true);
+      window.__majLinks.patch({ ['wait:' + id]: ver }, []);
+      hh.callService('update', 'skip', { entity_id: id })
+        .then(() => window.__majToast(nm0 + ' attend : lue et ignorée jusqu’à la mise à jour de l’autre'))
+        .catch(er => { window.__majRead.bulk([key], false); window.__majLinks.patch({}, ['wait:' + id]); window.__majToast('Impossible d’ignorer ' + nm0 + ' : ' + String((er && er.message) || er)); });
+    } else if (a === 'pwaitoff') {
+      const w = [id, COMP[id]].filter(x => x && waiting(x))[0];
+      if (w) { window.__majRead.bulk(['upd:' + w + '@' + (hh.states[w].attributes || {}).latest_version], false); stopWait(hh, w); window.__majToast('Plus en attente : la mise à jour est de nouveau proposée'); }
     } else if (a === 'unlink') {
       const pr = PRIM[id];
       if (pr && window.confirm('Délier ces deux éléments ?')) window.__majLinks.patch({ [pr]: '' }, []);
@@ -1356,11 +1373,11 @@ const build = (variables, hass) => {
     const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
     const sNm = st => String((st.attributes || {}).friendly_name || st.entity_id).replace(/ (Mise à jour|Update)$/i, '');
     const roleOf = st => grpOf(st) === 'app' ? 'Application' : 'Intégration';
-    const pLine = st => { const a2 = st.attributes || {}, on = st.state === 'on'; return `<div style="display:flex;gap:8px;align-items:center;font-size:11.5px;padding:1px 0"><span style="flex:none;width:84px;color:var(--secondary-text-color)">${roleOf(st)}</span><span style="min-width:0;flex:1;font-weight:600;overflow-wrap:anywhere">${esc(sNm(st))} · ${on ? esc(a2.installed_version) + ' → ' + esc(a2.latest_version) : esc(a2.installed_version || '')}</span><span style="flex:none;font-size:10px;font-weight:800;color:${mixC(on ? AMB : GRN)}">${on ? 'À installer' : 'À jour'}</span></div>`; };
+    const pLine = st => { const a2 = st.attributes || {}, on = st.state === 'on', wt = waiting(st.entity_id); return `<div style="display:flex;gap:8px;align-items:center;font-size:11.5px;padding:1px 0"><span style="flex:none;width:84px;color:var(--secondary-text-color)">${roleOf(st)}</span><span style="min-width:0;flex:1;font-weight:600;overflow-wrap:anywhere">${esc(sNm(st))} · ${on || wt ? esc(a2.installed_version) + ' → ' + esc(a2.latest_version) : esc(a2.installed_version || '')}</span><span style="flex:none;font-size:10px;font-weight:800;color:${mixC(on ? AMB : (wt ? BLU : GRN))}">${on ? 'À installer' : (wt ? 'En attente' : 'À jour')}</span></div>`; };
     let pairBlk = '';
     if (cst) {
-      const bothOn = okInst(s) && okInst(cst), anyOn = s.state === 'on' || cst.state === 'on', one = (s.state === 'on') !== (cst.state === 'on');
-      pairBlk = `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${TEAL} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">${ic('mdi:link-variant', 12)} Application + intégration liées</div>${pLine(s)}${pLine(cst)}${one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${bothOn ? btn('pinst', id, 'Installer les deux', 'mdi:download-multiple', GRN) : ''}${anyOn ? btn('pread', id, 'Lu pour les deux', 'mdi:eye-check-outline', GRY) : ''}${btn('unlink', id, 'Délier', 'mdi:link-variant-off', GRY)}</div></div>`;
+      const wt = waiting(cst.entity_id), bothOn = okInst(s) && (okInst(cst) || (wt && canInst(cst))), anyOn = s.state === 'on' || cst.state === 'on' || wt, one = (s.state === 'on') !== (cst.state === 'on') && !wt;
+      pairBlk = `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${TEAL} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">${ic('mdi:link-variant', 12)} Application + intégration liées</div>${pLine(s)}${pLine(cst)}${one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : ''}${wt && s.state === 'on' ? ban(BLU, 'mdi:timer-sand', 'L’autre attendait cette mise à jour : « Lu pour les deux » les envoie ensemble à Update Manager.', true) : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${bothOn ? btn('pinst', id, 'Installer les deux', 'mdi:download-multiple', GRN) : ''}${anyOn ? btn('pread', id, 'Lu pour les deux', 'mdi:eye-check-outline', GRY) : ''}${s.state === 'on' && !okInst(cst) && !wt ? btn('pwait', id, 'Attendre l’autre', 'mdi:timer-sand', BLU) : ''}${wt ? btn('pwaitoff', id, 'Ne plus attendre', 'mdi:timer-sand-off', GRY) : ''}${btn('unlink', id, 'Délier', 'mdi:link-variant-off', GRY)}</div></div>`;
     } else if (!prog && ['app', 'mkint', 'off', 'mkoth', 'dash'].indexOf(grpOf(s)) >= 0) {
       const isA = grpOf(s) === 'app', open = window.__majLinkOpen === id;
       const opts = open ? allU.filter(x => x.entity_id !== id && (grpOf(x) === 'app') !== isA && grpOf(x) !== 'ha' && grpOf(x) !== 'fw').sort((x, y) => sNm(x).localeCompare(sNm(y))).map(x => `<option value="${esc(x.entity_id)}">${esc(sNm(x))}${x.state === 'on' ? ' · à installer' : ''}</option>`).join('') : '';

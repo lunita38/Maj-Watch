@@ -6,10 +6,10 @@ Intégration personnalisée Home Assistant qui interroge GitHub côté serveur,
 avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 (mises à jour, pré-versions, projets abandonnés).
 
-## Dernière version : 1.6
+## Dernière version : 1.6.1
 
-- **Application + intégration compagnon** : paires détectées automatiquement (nom ou dépôt GitHub) et regroupées dans la carte Mises à jour, avec « Installer les deux », « Lu pour les deux » et un bandeau quand un seul des deux a une mise à jour.
-- Liens manuels et « Délier », enregistrés sur le serveur (`majlinks`) ; options `auto_pairs` et `pair_order`.
+- **« Attendre l'autre »** pour les paires application + intégration : l'élément est lu mais pas envoyé à Update Manager, et sa mise à jour reste ignorée jusqu'à l'arrivée de celle de l'autre ; « Lu pour les deux » les envoie alors ensemble.
+- « Lu pour les deux » envoie aussi à Update Manager un élément déjà lu.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

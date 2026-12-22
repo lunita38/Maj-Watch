@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 1.6.1
+
+### Nouveau
+- **« Attendre l'autre »** (paires application + intégration) : quand un seul des deux a une mise à jour, ce bouton marque l'élément comme lu mais ne le met pas dans la file d'Update Manager. Sa mise à jour est ignorée dans Home Assistant et mémorisée « en attente » (côté serveur). Quand la mise à jour de l'autre arrive, la ligne indique « En attente » et propose « Lu pour les deux » : l'élément est de nouveau proposé, puis les deux sont marqués prêts dans Update Manager. « Installer les deux » fonctionne aussi dans ce cas, et « Ne plus attendre » annule l'attente.
+
+### Corrigé
+- « Lu pour les deux » envoie maintenant les deux éléments à Update Manager même si l'un d'eux était déjà lu.
+
 ## 1.6
 
 ### Nouveau
