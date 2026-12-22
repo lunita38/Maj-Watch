@@ -8,7 +8,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 ## Dépendances
 
-**Fournies par Home Assistant (rien à installer)** : les composants `websocket_api`, `http` et `frontend`, déclarés dans le manifeste. L'intégration n'a aucune bibliothèque Python supplémentaire (`requirements` vide). La version minimale de Home Assistant n'est pas imposée par le manifeste ; elle a été testée avec la 2026.12.
+**Fournies par Home Assistant (rien à installer)** : les composants `websocket_api`, `http` et `frontend`, déclarés dans le manifeste. L'intégration n'a aucune bibliothèque Python supplémentaire (`requirements` vide). **Version minimale de Home Assistant : 2024.11** (le manifeste n'en fixe pas). Elle vient du code : `entry.runtime_data` (2024.5), `type` Python 3.12 (2024.4), `async_register_static_paths` (2024.6) et le formulaire d'options sans `config_entry` explicite (2024.11). Les versions antérieures ne chargent pas l'intégration. Développée et testée avec la 2026.12. Le marketplace intégré (2026.11) n'est pas requis : HACS ou une copie manuelle dans `custom_components` suffisent pour l'installer.
 
 **Nécessaire pour que les cartes servent à quelque chose** :
 - des entités `update.*` (intégration native « Mise à jour » de Home Assistant), qui sont la source de la carte Mises à jour ;
