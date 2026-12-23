@@ -167,6 +167,29 @@ window.__majTrCache = {
     } catch (e) { }
   }
 };
+window.__majTrS = {};
+window.__majTrBar = (key, att) => {
+  const E = window.__majE, S = window.__majTrS[key] || {}, tr = S.tr || {}, ais = window.__majAiList();
+  const col = 'color-mix(in srgb, hsl(205, 85%, 55%) 85%, var(--primary-text-color))', bg = 'color-mix(in srgb, hsl(205, 85%, 55%) 14%, transparent)', sm = 'font-size:10.5px;color:var(--secondary-text-color)';
+  const btn = (act, t, ex) => '<span ' + att(act, ex) + ' style="cursor:pointer;touch-action:manipulation;user-select:none;padding:2px 9px;border-radius:10px;font-size:10.5px;font-weight:800;color:' + col + ';background:' + bg + '">' + E(t) + '</span>';
+  if (tr.loading) return '<div style="margin-bottom:4px;' + sm + '">Traduction en cours avec ' + E(tr.name || tr.ai) + '… (peut prendre une minute)</div>';
+  if (S.showTr && tr.text) return '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;' + sm + '"><span style="flex:1;min-width:0">Traduction automatique (' + E(tr.name || tr.ai) + ') : peut contenir des erreurs.</span>' + btn('trsw', 'Voir l’original') + '</div>';
+  if (!ais.length) return '';
+  return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px"><span style="' + sm + '">Traduire avec</span>' + ais.map(x => btn('tr', x.name, 'data-ai="' + E(x.id) + '"')).join('') + (tr.text ? btn('trsw', 'Voir la dernière traduction') : '') + (tr.err ? '<span style="flex:1 0 100%;font-size:10.5px;color:var(--error-color)">Traduction impossible : ' + E(tr.err) + '</span>' : '') + '</div>';
+};
+window.__majTrText = key => { const S = window.__majTrS[key]; return S && S.showTr && S.tr && S.tr.text ? S.tr.text : null; };
+window.__majTrAct = (hh, key, act, ai, src, refresh) => {
+  const S = (window.__majTrS[key] = window.__majTrS[key] || {});
+  if (act === 'trsw') { S.showTr = !S.showTr; refresh(); return; }
+  const lang = window.__majTrLang(), aiN = (window.__majAiList().filter(x => x.id === ai)[0] || { name: ai }).name, ck = lang + '_' + ai + '_' + key;
+  const hit = window.__majTrCache.get(ck);
+  if (hit && hit.text) { S.tr = { text: hit.text, ai: ai, name: aiN }; S.showTr = true; refresh(); return; }
+  if (!src) return;
+  if (!window.confirm('Envoyer ce changelog à « ' + aiN + ' » pour le traduire (' + lang + ') ? Le texte part chez le fournisseur de cette IA et peut consommer ton quota.')) return;
+  S.tr = { loading: true, ai: ai, name: aiN }; refresh();
+  window.__majTranslate(hh, ai, src, lang).then(t => { window.__majTrCache.set(ck, { text: t, at: Date.now() }); S.tr = { text: t, ai: ai, name: aiN }; S.showTr = true; refresh(); })
+    .catch(er => { S.tr = { err: window.__majErr(er), ai: ai, name: aiN }; S.showTr = false; refresh(); });
+};
 window.__majFr = md => {
   const txt = String(md == null ? '' : md);
   const NL = String.fromCharCode(10);
@@ -1836,7 +1859,7 @@ class MajPreCard extends HTMLElement {
   _notesHtml(it) {
     const e = this._esc.bind(this), c = this._st.notes[it.full];
     const dfmt = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
-    return it.pres.map(p => {
+    const html = it.pres.map(p => {
       const tx = c && c.m ? c.m[p.tag] : undefined;
       let body = '';
       if (this._nl[it.full]) body = '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>';
@@ -1847,6 +1870,15 @@ class MajPreCard extends HTMLElement {
       }
       return '<div style="margin-top:6px"><div style="font-size:11px;font-weight:800;color:color-mix(in srgb, ' + PU_PUR + ' 85%, var(--primary-text-color))">' + e(p.tag) + ' <span style="font-weight:600;color:var(--secondary-text-color)">· ' + dfmt(p.at) + '</span></div>' + body + '</div>';
     }).join('');
+    const key = this._trKey(it), src = this._trSrc(it), trT = window.__majTrText(key);
+    const bar = src && this._c.show_translate !== false ? window.__majTrBar(key, (act, ex) => 'data-act="' + act + '" data-k="' + e(key) + '" data-id="' + e(it.id) + '" ' + (ex || '')) : '';
+    if (trT) return bar + window.__majMd(trT);
+    return bar + html;
+  }
+  _trKey(it) { return 'p:' + it.full + ':' + it.pres.map(p => p.tag).join(','); }
+  _trSrc(it) {
+    const c = this._st.notes[it.full];
+    return it.pres.map(p => { const tx = c && c.m ? c.m[p.tag] : undefined; return tx === undefined ? '' : '## ' + p.tag + '\n\n' + tx; }).filter(x => x).join('\n\n');
   }
   _flash(ok, text) {
     this._msg = { ok: ok, text: text };
@@ -1917,6 +1949,7 @@ class MajPreCard extends HTMLElement {
     if (!t) return;
     const a = t.getAttribute('data-act'), id = t.getAttribute('data-id'), k = t.getAttribute('data-k'), h = this._hass;
     const it = id ? this._items().filter(x => x.id === id)[0] : null;
+    if ((a === 'tr' || a === 'trsw') && it) { window.__majTrAct(h, k, a, t.getAttribute('data-ai'), this._trSrc(it), () => { const el = this._root.querySelector('[data-notes="' + it.id + '"]'); if (el) el.innerHTML = this._notesHtml(it); }); return; }
     if (a === 'pin') { window.__majPins.toggle(k); return; }
     if (a === 'note') { window.__majUN.edit(k); return; }
     if (a === 'read') { window.__majRead.toggle(k); return; }
@@ -1954,7 +1987,7 @@ class MajPreCard extends HTMLElement {
 if (!customElements.get('maj-prerelease-card')) customElements.define('maj-prerelease-card', MajPreCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_translate": "Proposer la traduction des changelogs (IA)", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
   if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'min', label: 'Mineures' }, { value: 'pat', label: 'Patch' }, { value: 'unk', label: 'Build' }, { value: 'rc', label: 'RC' }, { value: 'beta', label: 'Bêta' }, { value: 'alpha', label: 'Alpha' }, { value: 'dev', label: 'Dev' }, { value: 'rec', label: 'Récentes' }, { value: 'multi', label: 'Plusieurs pré-versions' }, { value: 'old', label: 'Stable périmée' }], true, true));
   MajPreCard.getConfigElement = () => document.createElement('maj-prerelease-card-editor');
 })();
@@ -2479,13 +2512,16 @@ class MajHistoCard extends HTMLElement {
     if (n.none) return '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible pour cette version.</div>';
     const ls = this._clean(n.text);
     if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+    const e2 = this._esc.bind(this), trKey = 'h:' + n.k, trT = window.__majTrText(trKey);
+    const bar = n.k && this._c.show_translate !== false ? window.__majTrBar(trKey, (act, ex) => 'data-act="' + act + '" data-k="' + e2(n.k) + '" ' + (ex || '')) : '';
+    if (trT) return bar + window.__majMd(trT);
     this._hw = {};
     const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
-    return this._hwHtml() + bodyH;
+    return bar + this._hwHtml() + bodyH;
   }
   async _loadNotes(ev) {
     if (this._notes[ev.k]) return;
-    const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url });
+    const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url, k: ev.k });
     const h = this._hass;
     const st = (this._nst || {})[ev.k];
     if (st) {
@@ -2522,6 +2558,7 @@ class MajHistoCard extends HTMLElement {
     const t = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!t) return;
     const a = t.getAttribute('data-act'), k = t.getAttribute('data-k');
+    if (a === 'tr' || a === 'trsw') { const n = this._notes[k]; if (n) window.__majTrAct(this._hass, 'h:' + k, a, t.getAttribute('data-ai'), n.text, () => { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el) el.innerHTML = this._notesHtml(n); }); return; }
     if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
     if (a === 'purge') { this._purge(); return; }
     if (a === 'tog') {
@@ -2629,7 +2666,7 @@ class MajHistoCard extends HTMLElement {
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}], lab = {"title": "Titre", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_translate": "Proposer la traduction des changelogs (IA)", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
   if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
