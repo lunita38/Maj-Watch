@@ -9,6 +9,15 @@ window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, J
 window.__majBrkRx = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
 window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit[ée]|incompatibilit[ée]s?)/gi, m => '<span style="display:inline-block;padding:0 6px;margin:0 1px;border-radius:6px;font-weight:900;letter-spacing:.2px;line-height:1.5;color:#fff;background:hsl(6, 85%, 50%);box-shadow:0 0 0 1px color-mix(in srgb, hsl(6, 85%, 50%) 50%, transparent)">' + m + '</span>');
 
+window.__majErr = e => {
+  if (e == null) return 'erreur inconnue';
+  if (typeof e === 'string') return e;
+  const m = e.message || (e.error && (e.error.message || e.error)) || (e.body && e.body.message) || e.code || e.statusText;
+  if (typeof m === 'string' && m) return m;
+  try { const j = JSON.stringify(e); if (j && j !== '{}') return j.length > 200 ? j.slice(0, 200) + '…' : j; } catch (x) { }
+  return 'erreur inconnue';
+};
+
 window.__majCopy = el => {
   try {
     const pre = el.parentNode && el.parentNode.parentNode ? el.parentNode.parentNode.querySelector('pre') : null;
@@ -750,7 +759,7 @@ class MajHeaderCard extends HTMLElement {
       if (!r.ok) throw new Error(String(r.status));
       const j = await r.json(), c = (j.resources && j.resources.core) || j.rate || {};
       this._ghs = { rem: c.remaining, lim: c.limit, reset: (c.reset || 0) * 1000, err: '' };
-    } catch (er) { this._ghs = { err: String((er && er.message) || er) }; }
+    } catch (er) { this._ghs = { err: window.__majErr(er) }; }
     this._gb = false; this._render();
   }
   _ghPill() {
@@ -874,7 +883,7 @@ class MajHeaderCard extends HTMLElement {
       this._last = Date.now();
       this._busy = false;
       this._flash(true, 'Actualisé : ' + out.join(', ') + '.');
-    } catch (er) { this._busy = false; this._flash(false, 'Échec : ' + String((er && er.message) || er)); }
+    } catch (er) { this._busy = false; this._flash(false, 'Échec : ' + window.__majErr(er)); }
   }
   async _restart() {
     if (this._busy) return;
@@ -889,7 +898,7 @@ class MajHeaderCard extends HTMLElement {
     if (bad) { this._flash(false, 'Redémarrage annulé, configuration invalide : ' + bad); return; }
     if (this._c.confirm_restart !== false && !window.confirm('Redémarrer Home Assistant ?\n\nLa configuration a été vérifiée (valide). L’interface sera indisponible une à deux minutes.')) return;
     try { await h.callService('homeassistant', 'restart'); this._flash(true, 'Redémarrage demandé : l’interface va se déconnecter puis revenir.'); }
-    catch (er) { this._flash(false, 'Échec du redémarrage : ' + String((er && er.message) || er)); }
+    catch (er) { this._flash(false, 'Échec du redémarrage : ' + window.__majErr(er)); }
   }
   async _purge() {
     if (this._busy) return;
@@ -910,7 +919,7 @@ class MajHeaderCard extends HTMLElement {
       this._busy = false;
       await this._all();
       this._flash(true, 'Mémoires purgées (' + (a + b) + ' Ko effacés) et cartes actualisées.');
-    } catch (er) { this._busy = false; this._flash(false, 'Échec de la purge : ' + String((er && er.message) || er)); }
+    } catch (er) { this._busy = false; this._flash(false, 'Échec de la purge : ' + window.__majErr(er)); }
   }
   _click(ev) {
     const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
@@ -1030,7 +1039,7 @@ const build = (variables, hass) => {
     (async () => {
       for (let k = 0; k < ids.length; k++) {
         R.i = k; R.name = nm(ids[k]); majRefresh();
-        try { await hh.callService('update', 'install', { entity_id: ids[k] }); R.ok++; delete SEL[ids[k]]; } catch (e) { R.err.push(nm(ids[k]) + ' : ' + String((e && e.message) || e)); }
+        try { await hh.callService('update', 'install', { entity_id: ids[k] }); R.ok++; delete SEL[ids[k]]; } catch (e) { R.err.push(nm(ids[k]) + ' : ' + window.__majErr(e)); }
       }
       R.on = false; majRefresh();
     })();
@@ -1055,14 +1064,14 @@ const build = (variables, hass) => {
         const nm0 = String(((hh.states[m[1]] || {}).attributes || {}).friendly_name || m[1]);
         hh.callWS({ type: 'update_manager/force_ready', entity_id: m[1], to_version: m[2] })
           .then(() => window.__majToast(nm0 + ' : prête pour Update Manager'))
-          .catch(er => window.__majToast('Update Manager n’a pas pu marquer ' + nm0 + ' prête : ' + String((er && er.message) || er)));
+          .catch(er => window.__majToast('Update Manager n’a pas pu marquer ' + nm0 + ' prête : ' + window.__majErr(er)));
       }
     } else if (a === 'pinst') {
       const pr = PRIM[id], q = COMP[pr], seq = (v.pair_order === 'integration' ? [q, pr] : [pr, q]).filter(x => okInst(hh.states[x]) || (waiting(x) && canInst(hh.states[x])));
       const nmS = x => String((hh.states[x].attributes || {}).friendly_name || x).replace(/ (Mise à jour|Update)$/i, '');
       if (seq.length && window.confirm('Installer ' + seq.map(nmS).join(' puis ') + ' ?')) {
         seq.filter(waiting).forEach(x => stopWait(hh, x));
-        (async () => { for (let k = 0; k < seq.length; k++) { try { await hh.callService('update', 'install', { entity_id: seq[k] }); } catch (e) { window.__majToast('Échec pour ' + nmS(seq[k]) + ' : ' + String((e && e.message) || e)); break; } } })();
+        (async () => { for (let k = 0; k < seq.length; k++) { try { await hh.callService('update', 'install', { entity_id: seq[k] }); } catch (e) { window.__majToast('Échec pour ' + nmS(seq[k]) + ' : ' + window.__majErr(e)); break; } } })();
       }
     } else if (a === 'pread') {
       const ents = [PRIM[id], COMP[PRIM[id]]].filter(x => x && hh.states[x] && (hh.states[x].state === 'on' || waiting(x)));
@@ -1079,7 +1088,7 @@ const build = (variables, hass) => {
       window.__majLinks.patch({ ['wait:' + id]: ver }, []);
       hh.callService('update', 'skip', { entity_id: id })
         .then(() => window.__majToast(nm0 + ' attend : lue et ignorée jusqu’à la mise à jour de l’autre'))
-        .catch(er => { window.__majRead.bulk([key], false); window.__majLinks.patch({}, ['wait:' + id]); window.__majToast('Impossible d’ignorer ' + nm0 + ' : ' + String((er && er.message) || er)); });
+        .catch(er => { window.__majRead.bulk([key], false); window.__majLinks.patch({}, ['wait:' + id]); window.__majToast('Impossible d’ignorer ' + nm0 + ' : ' + window.__majErr(er)); });
     } else if (a === 'pwaitoff') {
       const w = [id, COMP[id]].filter(x => x && waiting(x))[0];
       if (w) { window.__majRead.bulk(['upd:' + w + '@' + (hh.states[w].attributes || {}).latest_version], false); stopWait(hh, w); window.__majToast('Plus en attente : la mise à jour est de nouveau proposée'); }
@@ -1103,7 +1112,7 @@ const build = (variables, hass) => {
       if (!window.confirm('Envoyer ce changelog à « ' + aiN + ' » pour le traduire (' + lang + ') ? Le texte part chez le fournisseur de cette IA et peut consommer ton quota.')) return;
       ne.tr = { loading: true, ai: ai, name: aiN }; refreshN();
       window.__majTranslate(hh, ai, srcT, lang).then(t => { window.__majTrCache.set(ck, { text: t, at: Date.now() }); ne.tr = { text: t, ai: ai, name: aiN }; ne.showTr = true; refreshN(); })
-        .catch(er => { ne.tr = { err: String((er && er.message) || er), ai: ai, name: aiN }; ne.showTr = false; refreshN(); });
+        .catch(er => { ne.tr = { err: window.__majErr(er), ai: ai, name: aiN }; ne.showTr = false; refreshN(); });
     } else if (a === 'nall') {
       const ne = NOTES[id];
       if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); }); }
@@ -1131,7 +1140,7 @@ const build = (variables, hass) => {
       const s0 = hh.states[id], M = window.__majMkt;
       if (!M || !M.setBeta) { window.alert('La carte des pré-versions n’est pas chargée.'); }
       else if (window.confirm('Ne plus inclure les pré-versions pour ' + (el.getAttribute('data-mname') || id) + ' ?')) {
-        M.setBeta(hh, M.fullName((s0 && s0.attributes) || {}), false).then(() => { window.alert('Réglage modifié : la liste se met à jour dans quelques secondes.'); }).catch(x => { window.alert('Échec : ' + String((x && (x.message || x.code)) || x)); });
+        M.setBeta(hh, M.fullName((s0 && s0.attributes) || {}), false).then(() => { window.alert('Réglage modifié : la liste se met à jour dans quelques secondes.'); }).catch(x => { window.alert('Échec : ' + window.__majErr(x)); });
       }
     } else if (a === 'selnone') {
       Object.keys(SEL).forEach(k => { delete SEL[k]; });
@@ -1250,7 +1259,7 @@ const build = (variables, hass) => {
     try {
       hass.callWS({ type: 'update/release_notes', entity_id: id })
         .then(r => { e.full = toText(r); e.sl = window.__majSlice(e.full, inst, ver); e.text = e.sl.text; e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r; done(); })
-        .catch(x => { e.err = String((x && x.message) || x); done(); });
+        .catch(x => { e.err = window.__majErr(x); done(); });
     } catch (x) { e.err = String(x); e.loading = false; }
     return e;
   };
@@ -1609,7 +1618,7 @@ MKT.releases = async (hass, full, row) => {
         return { src: 'marketplace', list: arr.map(x => ({ tag: String(x.tag || x.tag_name || x.name || ''), name: String(x.name || ''), at: Date.parse(x.published_at || x.date || x.created_at || '') || 0, pre: !!x.prerelease })) };
       }
       MKT.wsKo = (MKT.wsKo || 0) + 1;
-    } catch (e) { MKT.wsKo = (MKT.wsKo || 0) + 1; MKT.wsErr = String((e && (e.message || e.code)) || e); }
+    } catch (e) { MKT.wsKo = (MKT.wsKo || 0) + 1; MKT.wsErr = window.__majErr(e); }
     if (MKT.wsKo >= 4 && !MKT.wsOk) MKT.noWs = true;
   }
   return await MKT.gh(full, 30);
@@ -1756,7 +1765,7 @@ class MajPreCard extends HTMLElement {
     this._prog = { i: 0, n: todo.length };
     this._render();
     let rows = null;
-    if (todo.length) { try { rows = await MKT.repos(h); } catch (e) { rows = null; this._errs.push('liste du marketplace : ' + String((e && (e.message || e.code)) || e)); } }
+    if (todo.length) { try { rows = await MKT.repos(h); } catch (e) { rows = null; this._errs.push('liste du marketplace : ' + window.__majErr(e)); } }
     let k = 0;
     const worker = async () => {
       while (k < todo.length) {
@@ -1767,7 +1776,7 @@ class MajPreCard extends HTMLElement {
           this._srcs[r.src] = (this._srcs[r.src] || 0) + 1;
           this._st.repos[c.full] = { t: Date.now(), inst: c.inst, lat: c.latest, res: this._eval(c, r.list) };
         } catch (e) {
-          const m = String((e && (e.message || e.code)) || e);
+          const m = window.__majErr(e);
           if (this._errs.indexOf(m) < 0 && this._errs.length < 3) this._errs.push(m);
           if (/limite/.test(m)) k = todo.length;
         }
@@ -1806,7 +1815,7 @@ class MajPreCard extends HTMLElement {
       g.list.forEach(x => { m[x.tag] = String(x.body || '').slice(0, 5000); });
       this._st.notes[it.full] = { t: Date.now(), m: m };
       this._storeSave();
-    } catch (er) { this._st.notes[it.full] = { t: Date.now(), m: {}, err: String((er && er.message) || er) }; }
+    } catch (er) { this._st.notes[it.full] = { t: Date.now(), m: {}, err: window.__majErr(er) }; }
     this._nl[it.full] = false;
     const el = this._root && this._root.querySelector('[data-notes="' + it.id + '"]');
     if (el) el.innerHTML = this._notesHtml(it);
@@ -1934,11 +1943,11 @@ class MajPreCard extends HTMLElement {
     else if (a === 'inst' && it) {
       if (!window.confirm('Installer la pré-version ' + it.tag + ' de ' + it.name + ' ?\n\nSeule cette pré-version est installée : l’option « inclure les pré-versions » du marketplace reste désactivée.')) return;
       try { await h.callService('update', 'install', { entity_id: it.id, version: it.tag }); this._flash(true, 'Installation de ' + it.name + ' ' + it.tag + ' lancée.'); clearTimeout(this._rt); this._rt = setTimeout(() => this._scan(false), 60000); }
-      catch (er) { this._flash(false, 'Échec de l’installation : ' + String((er && er.message) || er)); }
+      catch (er) { this._flash(false, 'Échec de l’installation : ' + window.__majErr(er)); }
     } else if (a === 'beta' && it) {
       if (!window.confirm('Inclure les pré-versions pour ' + it.name + ' dans le marketplace ?\n\nLa pré-version ' + it.tag + ' apparaîtra ensuite dans la liste des mises à jour en attente, avec les autres.')) return;
       try { await MKT.setBeta(h, it.full, true); this._flash(true, 'Pré-versions incluses pour ' + it.name + ' : la mise à jour apparaît dans la liste des mises à jour en attente dans quelques secondes.'); clearTimeout(this._rt); this._rt = setTimeout(() => this._scan(false), 20000); }
-      catch (er) { this._flash(false, 'Échec : ' + String((er && (er.message || er.code)) || er)); }
+      catch (er) { this._flash(false, 'Échec : ' + window.__majErr(er)); }
     }
   }
 }
@@ -2034,7 +2043,7 @@ class MajForkCard extends HTMLElement {
       if (!window.__majMkt.repos) throw new Error('carte des pré-versions non chargée');
       const m = await window.__majMkt.repos(this._hass);
       this._rows = Object.keys(m).map(x => m[x]);
-    } catch (e) { this._err = String((e && (e.message || e.code)) || e); this._rows = null; }
+    } catch (e) { this._err = window.__majErr(e); this._rows = null; }
     this._busy = false;
     this._build(); this._render();
     if (this._rows) { const fo = this._force; this._force = false; this._forks(fo); }
@@ -2086,7 +2095,7 @@ class MajForkCard extends HTMLElement {
           .map(x => ({ full: x.full_name, at: Date.parse(x.pushed_at), stars: x.stargazers_count || 0, def: x.default_branch || 'main' }))
           .sort((a, b) => b.at - a.at).slice(0, 5);
         this._st.repos[it.full] = { t: Date.now(), forks: f };
-      } catch (e) { this._ferr = String((e && e.message) || e); if (/limite/.test(this._ferr)) break; }
+      } catch (e) { this._ferr = window.__majErr(e); if (/limite/.test(this._ferr)) break; }
       this._fp.i++;
       if (q % 5 === 4) { this._build(); this._render(); }
     }
@@ -2101,7 +2110,7 @@ class MajForkCard extends HTMLElement {
         const ow = f.full.split('/')[0];
         const j = await this._gh('repos/' + full + '/compare/' + encodeURIComponent(f.def) + '...' + encodeURIComponent(ow) + ':' + encodeURIComponent(f.def));
         f.ahead = j ? j.ahead_by : null;
-      } catch (e) { this._ferr = String((e && e.message) || e); if (/limite/.test(this._ferr)) break; }
+      } catch (e) { this._ferr = window.__majErr(e); if (/limite/.test(this._ferr)) break; }
       this._fp.i++;
     }
     this._fl = false; this._fp = null; this._lastF = Date.now();
@@ -2117,7 +2126,7 @@ class MajForkCard extends HTMLElement {
         const j = await this._gh('repos/' + full + '/compare/' + encodeURIComponent(f.def) + '...' + encodeURIComponent(ow) + ':' + encodeURIComponent(f.def));
         f.ahead = j ? j.ahead_by : null;
       }
-    } catch (e) { this._ferr = String((e && e.message) || e); }
+    } catch (e) { this._ferr = window.__majErr(e); }
     this._cl = false; this._man = false; this._storeSave(); this._build(); this._render();
   }
   _render() {
@@ -2305,7 +2314,7 @@ class MajHistoCard extends HTMLElement {
       });
       ev.sort((x, y) => y.t - x.t);
       this._ev = ev; this._err = null;
-    } catch (e) { this._err = String((e && e.message) || e); if (!this._ev) this._ev = []; }
+    } catch (e) { this._err = window.__majErr(e); if (!this._ev) this._ev = []; }
     this._loading = false; this._last = Date.now();
     this._render();
     this._storeLoad().then(() => { (this._ev || []).forEach(x => { const s = (this._nst || {})[x.k]; if (s && s.x && !this._fxs()[x.k]) this._analyse(x, s.x); }); this._render(); this._prefetch(); });
@@ -2652,8 +2661,8 @@ class MajDeprecCard extends HTMLElement {
   async _load() {
     this._loading = true;
     const h = this._hass, d = { log: [], rep: [], loc: {}, err: [] };
-    try { d.log = (await h.callWS({ type: 'system_log/list' })) || []; } catch (e) { d.err.push('journal : ' + String((e && e.message) || e)); }
-    try { const r = await h.callWS({ type: 'repairs/list_issues' }); d.rep = (r && r.issues) || []; } catch (e) { d.err.push('réparations : ' + String((e && e.message) || e)); }
+    try { d.log = (await h.callWS({ type: 'system_log/list' })) || []; } catch (e) { d.err.push('journal : ' + window.__majErr(e)); }
+    try { const r = await h.callWS({ type: 'repairs/list_issues' }); d.rep = (r && r.issues) || []; } catch (e) { d.err.push('réparations : ' + window.__majErr(e)); }
     const doms = d.rep.filter(i => this._isDep(i)).map(i => i.domain).filter((x, k, a) => a.indexOf(x) === k);
     for (let k = 0; k < doms.length; k++) { try { d.loc[doms[k]] = await h.loadBackendTranslation('issues', doms[k]); } catch (e) { } }
     this._data = d; this._last = Date.now(); this._loading = false;
@@ -2860,7 +2869,7 @@ class MajTrendsCard extends HTMLElement {
       if (!G || !(await G.up())) { this._d = { off: true }; this._render(); return; }
       const m = Math.max(1, Math.min(60, Number(this._c.months) || 12));
       this._d = await h.callWS({ type: 'maj_watch/insights', months: m });
-    } catch (e) { this._d = { err: String((e && e.message) || e) }; }
+    } catch (e) { this._d = { err: window.__majErr(e) }; }
     this._render();
   }
   _flash(ok, text) {
@@ -2960,7 +2969,7 @@ class MajTrendsCard extends HTMLElement {
         how = how ? how + ' et téléchargé' : 'téléchargé';
       } catch (er) { }
       this._flash(!!how, how ? 'Export ' + how + ' (' + Math.round(txt.length / 1024) + ' Ko).' : 'Export impossible depuis ce navigateur.');
-    } catch (er) { this._flash(false, 'Échec de l’export : ' + String((er && er.message) || er)); }
+    } catch (er) { this._flash(false, 'Échec de l’export : ' + window.__majErr(er)); }
   }
   async _import(mode) {
     const root = this._root, f = root.querySelector('[data-f="file"]'), ta = root.querySelector('[data-f="txt"]');
@@ -2976,7 +2985,7 @@ class MajTrendsCard extends HTMLElement {
       if (window.__majUN) { window.__majUN.ld = false; window.__majUN.load(); }
       this._flash(true, 'Import terminé (' + (mode === 'replace' ? 'remplacement' : 'fusion') + ') : ' + ((r && r.imported) || []).join(', ') + '.');
       this._load();
-    } catch (er) { this._flash(false, 'Échec de l’import : ' + String((er && er.message) || er)); }
+    } catch (er) { this._flash(false, 'Échec de l’import : ' + window.__majErr(er)); }
   }
   _click(ev) {
     const t = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
