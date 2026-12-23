@@ -93,7 +93,7 @@ Une entité de mise à jour sans la fonction « installer » (installation manue
 
 Les notes de version gardent leur mise en page : blocs de code (langage, défilement horizontal, bouton **Copier**), images d'illustration (https uniquement, badges en petit), liens, gras, italique, listes imbriquées et numérotées, tableaux et citations. Tout le texte est échappé (aucun HTML ni script exécuté) ; seuls les liens `http(s)` sont acceptés. Une image externe révèle à son hébergeur que tu ouvres le changelog.
 
-Le bouton **Traduire avec …** (une entité `ai_task` par bouton, sans choix par défaut) traduit le changelog dans la langue de Home Assistant, après confirmation : le texte (15 000 caractères au plus) part chez le fournisseur de l'IA et peut consommer ton quota. Le code, les liens et les versions sont conservés, la mention « Traduction automatique » s'affiche avec « Voir l'original », et la traduction est gardée sur l'appareil (40 au plus). Option `show_translate`.
+Le bouton **Traduire avec …** (une entité `ai_task` par bouton, sans choix par défaut) est présent dans toutes les cartes qui affichent un changelog : **Mises à jour**, **Pré-versions** (toutes les notes de la ligne en une seule traduction) et **Historique**. Il traduit le changelog dans la langue de Home Assistant, après confirmation : le texte (15 000 caractères au plus) part chez le fournisseur de l'IA et peut consommer ton quota. Le code, les liens et les versions sont conservés, la mention « Traduction automatique » s'affiche avec « Voir l'original », et la traduction est gardée sur l'appareil (40 au plus). Option `show_translate`.
 
 ## Changelogs en français
 
@@ -158,7 +158,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
 | Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
 | Mises à jour | `pair_order` | `app` | Ordre de « Installer les deux » : `app` (application d'abord) ou `integration`. |
-| Mises à jour | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
+| Mises à jour, Pré-versions, Historique | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `show_filters` | `true` | Affiche les puces de filtre. |
 | Mises à jour, Pré-versions, Projets abandonnés, Notes | `show_sort` | `true` | Affiche le tri. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
