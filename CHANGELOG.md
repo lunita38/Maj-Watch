@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Nouveau
+- **Traduction des changelogs dans toutes les cartes qui en affichent** : en plus de Mises à jour, les cartes **Pré-versions** (toutes les notes de la ligne en une seule traduction) et **Historique** ont maintenant le bouton « Traduire avec … » (une IA par bouton, confirmation avant envoi, mention « Traduction automatique », « Voir l’original », cache local). Option `show_translate` dans chacune des trois cartes, visible dans l'éditeur.
+
 ## 1.7.1
 
 ### Corrigé
