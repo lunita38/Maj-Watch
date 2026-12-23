@@ -16,10 +16,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
 
-## Dernière version : 1.7.1
+## Dernière version : 1.7.2
 
-- **Correctif** : les échecs d'installation affichent la vraie cause au lieu de « [object Object] ».
-- **Documentation** : section Dépendances (Home Assistant 2024.11 ou plus) et fonctions des versions 1.4 à 1.7 à jour.
+- **Traduction des changelogs dans toutes les cartes qui en affichent** : Mises à jour, Pré-versions et Historique. Option `show_translate` dans l'éditeur de chaque carte.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
