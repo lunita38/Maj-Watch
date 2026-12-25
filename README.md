@@ -16,11 +16,11 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
 
-## Dernière version : 1.8.0
+## Dernière version : 1.8.1
 
-- **Paires application + intégration : les détails des deux**, un onglet par élément, côte à côte sur grand écran ou dans un popup « Agrandir ».
-- **Version de l'autre demandée** mise en valeur quand un changelog l'annonce.
-- **Cadre « Pour les deux »** : les boutons communs sont séparés de ceux de chaque élément.
+- **Paires application + intégration dans toutes les cartes utiles** : Historique (une ligne par paire, une heure par élément), Tâches, Notes, Pré-versions. Une paire compte pour 1 dans l'En-tête et les Mises à jour.
+- **Pastille « Liée »** juste après le nom.
+- **Historique** : icône « à la main » ou « automatique » sur la frise, légende en bas de la carte.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

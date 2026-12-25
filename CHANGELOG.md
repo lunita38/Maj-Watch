@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.8.1
 
 ### Nouveau
 - **Paires application + intégration dans les autres cartes** (même détection et mêmes liens manuels que la carte Mises à jour) :
