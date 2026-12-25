@@ -100,7 +100,7 @@ Boutons du cadre « Pour les deux » :
 
 La détection et les liens manuels de la carte Mises à jour (option `auto_pairs` comprise) servent aussi aux autres cartes :
 - **En-tête** : une paire compte pour 1 mise à jour en attente, comme dans la carte Mises à jour.
-- **Historique** : l'application et l'intégration installées à moins de 6 h d'écart (`pair_hours`) sont sur une seule ligne, avec un onglet par élément, ou deux colonnes dès 640 px. Les totaux comptent toujours chaque installation. Un filtre garde la ligne si l'un des deux correspond.
+- **Historique** : l'application et l'intégration installées à moins de 6 h d'écart (`pair_hours`) sont sur une seule ligne, avec un onglet par élément, ou deux colonnes dès 640 px. Chaque élément a son heure ; la plus récente, à droite, fixe la place dans la frise. Les totaux comptent toujours chaque installation. Un filtre garde la ligne si l'un des deux correspond.
 - **Tâches** : les tâches des deux éléments sont réunies, chacune avec l'étiquette « Application » ou « Intégration ».
 - **Notes** : pastille « Liée », versions des deux et élément visé par la note.
 - **Pré-versions** : version du compagnon, et encadré si la pré-version demande une version de l'autre. Seuls les éléments du marketplace sont analysés : les pré-versions des applications ne sont pas recherchées. Deux éléments du marketplace liés à la main se suivent dans la liste, sauf avec les tris Catégories et Maturité.

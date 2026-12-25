@@ -4,7 +4,7 @@
 
 ### Nouveau
 - **Paires application + intégration dans les autres cartes** (même détection et mêmes liens manuels que la carte Mises à jour) :
-  - **Historique** : l'application et l'intégration installées à moins de 6 h d'écart tiennent sur une seule ligne, avec les deux versions. Dépliée, elle a un onglet par élément (deux colonnes dès 640 px), chacun avec ses points d'attention et son changelog. Option `pair_hours` (0 = ne pas regrouper).
+  - **Historique** : l'application et l'intégration installées à moins de 6 h d'écart tiennent sur une seule ligne, avec la version et l'heure de chacune. La plus récente est à droite et fixe la place dans la frise. Dépliée, elle a un onglet par élément (deux colonnes dès 640 px), chacun avec ses points d'attention et son changelog. Option `pair_hours` (0 = ne pas regrouper).
   - **Tâches** : les tâches des deux éléments sont réunies sous un seul titre, avec les deux versions et une étiquette « Application » ou « Intégration » par tâche.
   - **Notes** : pastille « Liée », les deux versions et l'élément visé par la note.
   - **Pré-versions** : pastille « Liée », version du compagnon, et encadré quand la pré-version demande une version de l'autre ou de les mettre à jour ensemble.
