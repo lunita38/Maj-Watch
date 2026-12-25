@@ -302,6 +302,65 @@ window.__majReqs = text => {
   });
   return out;
 };
+/* Paire application + intégration : version de l'autre demandée dans le changelog.
+   to = rôle de l'élément demandé ('app', 'int' ou 'dash'), name = son nom. Renvoie { op, ver, line } ; ver vide = « à mettre à jour ensemble » */
+window.__majPairReqs = (text, to, name) => {
+  const ROLE = { app: /\b(?:add-?ons?|apps?|applications?)\b/gi, int: /\b(?:custom[ _-]components?|integrations?|intégrations?|components?|composants?)\b/gi, dash: /\b(?:cards?|cartes?|plugins?)\b/gi };
+  const KEY = /\b(?:requires?|required|requiring|needs?|needed|minimum|at least|must|depends? on|compatible (?:only )?with|only works? with|works? only with|pairs? with|paired(?: with)?|companion release|goes with|use with|alongside|prerequisites?)\b|nécessit|necessit|requier|requis|prérequis|au moins|minimal|demande|doit|compatible (?:uniquement )?avec|>=|≥|<=|≤|\b(?:or|and) (?:newer|later|above|higher|up|older|lower|earlier)\b|ou (?:plus|ultérieure|supérieure)/i;
+  const NOT = /\b(?:no longer|not required|not needed|doesn.t (?:need|require)|does not (?:need|require)|optional)\b|(?:n.est|ne .{0,20}) plus|facultati|optionnel/i;
+  const BOTH = /\b(?:both|together|same time|also|as well|too|first|matching|same version)\b|les deux|ensemble|en même temps|aussi|d.abord|même version/i;
+  /* une consigne (« update the add-on… »), pas une phrase qui raconte (« the integration now updates… ») */
+  const NOUN = '(?:add-?ons?|apps?|applications?|custom[ _-]components?|integrations?|intégrations?|components?|composants?|cards?|cartes?|plugins?)';
+  const ASK = new RegExp('(?:^|[.,:;!(—–-] *|\\b(?:please|must|should|to|also|and|then|always|aussi|pensez à|pense à|faut|de) +)(?:update|upgrade|install|mets? à jour|mettez à jour|mettre à jour|installe[rz]?) (?:[^.,;]{0,40} )?' + NOUN + '(?= *(?:$|[.,;:!()&/+]|(?:and|too|first|also|as|via|to|together|at|before|in|from|then|with|et|aussi|ensemble|en|avant|d.abord|via|avec)\\b))', 'i');
+  const SAME = new RegExp('(?:' + NOUN + '.*\\b(?:must|should|needs?|have|has|doivent|doit)\\b.*(?:updated|upgraded|installed|same version|matching|à jour|même version))|(?:\\b(?:must|should|needs?|doivent|doit)\\b.*(?:same|matching|même) version.*' + NOUN + ')', 'i');
+  /* « versions older than X are no longer supported » veut dire « X ou plus » */
+  const DROP = /\b(?:no longer (?:supported|compatible|works?)|not (?:supported|compatible)|unsupported|incompatible|drop(?:s|ped|ping)? support|won.t work|will not work|does(?:n.t| not) work)\b|plus (?:pris en charge|compatibles?|supportée?s?)|pas compatibles?/i;
+  const UNDER = /(?:\b(?:older|lower|earlier|less) than|\bbelow|\bbefore|\bprior to|\bunder|<|antérieure?s? à|inférieure?s? à|avant(?: la)?)\s*(?:version )?[vV]?$/i;
+  const FIX = /^(?:fix\w*|resolv\w*|corrig\w*|correct\w*)\b[^(;:—–]*$/i;
+  const nrm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const nn = nrm(name), out = [];
+  /* lu phrase par phrase : la consigne est souvent noyée dans un paragraphe */
+  const lines = [];
+  const raw = [];
+  let glue = false, code = false;
+  String(window.__majFr(text || '')).split(/\r?\n/).forEach(l => {
+    if (/^\s*(?:```|~~~)/.test(l)) { code = !code; glue = false; return; }
+    if (code) return;
+    /* une ligne sans puce ni titre continue la précédente (texte coupé à 80 colonnes) */
+    if (glue && l.trim() && !/^\s*(?:[-*+•] |\d+[.)] |#|\||>|<)/.test(l)) raw[raw.length - 1] += ' ' + l.trim();
+    else raw.push(l);
+    glue = !!l.trim() && !/^\s*(?:#|\|)/.test(l);
+  });
+  raw.forEach(l => lines.push(...l.split(/(?<=[a-zà-ü)*\d][.!?]) +(?=[*_"«A-ZÀ-Ü])/)));
+  lines.forEach(l0 => {
+    const l = l0.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/^\s*(?:[-+]|\d+[.)]|#+)\s+/, '').replace(/\b(?:mobile|companion|android|ios|phone|desktop) apps?\b/gi, ' ').replace(/\s+/g, ' ').trim();
+    if (!l || l.length > 400 || FIX.test(l)) return;
+    const drop = DROP.test(l);
+    if (!drop && NOT.test(l)) return;
+    const nouns = [];
+    Object.keys(ROLE).forEach(r => { ROLE[r].lastIndex = 0; let m; while ((m = ROLE[r].exec(l))) nouns.push({ r: r, i: m.index, e: m.index + m[0].length }); });
+    const line = l.length > 160 ? l.slice(0, 157) + '…' : l, key = drop || KEY.test(l) || (ASK.test(l) && /\b(?:please|must|should|first|before|also|too|make sure|as well)\b|d.abord|avant|aussi/i.test(l));
+    const vr = /(?:^|[^\w.])([vV]?(\d+(?:[.]\d+){1,3}(?:[-+][0-9A-Za-z.]+)?))(?![\w])/g;
+    let m, hit = false;
+    while (key && (m = vr.exec(l))) {
+      const at = m.index + m[0].length - m[1].length, end = at + m[1].length, bef = l.slice(Math.max(0, at - 45), at), aft = l.slice(end, end + 40);
+      if (/^20\d{2}[.]\d{1,2}/.test(m[2]) && (/(?:home[ -]?assistant|\bHA\b)[^\d]{0,30}$/i.test(bef) || /^[^\d]{0,25}(?:home[ -]?assistant|\bHA\b)/i.test(aft))) continue;
+      /* le mot « application » ou « intégration » le plus proche dit de qui on parle */
+      const b = nouns.filter(z => z.e <= at && at - z.e <= 45).sort((x, y) => y.e - x.e)[0], a = nouns.filter(z => z.i >= end && z.i - end <= 25).sort((x, y) => x.i - y.i)[0];
+      const who = b || a;
+      if (who ? who.r !== to : !(nn.length >= 4 && !nouns.length && nrm(l).indexOf(nn) >= 0)) continue;
+      const op = drop ? '>=' : /(?:<=|≤|<|\bup to|at most|au plus|maximum)\s*[vV]?$/i.test(bef) || /^\s*(?:or|and|ou|et) (?:older|lower|earlier|below|antérieure|moins)/i.test(aft) ? '<=' : /(?:\bexactly|\bexact version|\bonly with|\bstrictement|\bexactement|uniquement avec|(?<![<>])==?)\s*(?:version )?[vV]?$/i.test(bef) || (/\b(?:exactly|exactement|only works? with|works? only with)\b/i.test(l) && !/^\s*(?:\+|or|and|ou)/i.test(aft)) ? '=' : '>=';
+      hit = true;
+      const under = UNDER.test(bef);
+      if (drop && !under) continue;
+      const old = out.filter(z => z.op === op && z.ver)[0];
+      if (!old) out.push({ op: op, ver: m[2], line: line });
+      else if (op === '>=' && window.__majVc(m[2], old.ver) > 0) { old.ver = m[2]; old.line = line; }
+    }
+    if (!hit && !/\d+[.]\d+/.test(l) && nouns.some(z => z.r === to) && BOTH.test(l) && (ASK.test(l) || SAME.test(l)) && !out.some(z => !z.ver)) out.push({ op: '', ver: '', line: line });
+  });
+  return out.some(z => z.ver) ? out.filter(z => z.ver) : out;
+};
 window.__majPrq = (reqs, hass) => {
   const cp = s => String(s == null ? '' : s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
   const have0 = hass && hass.config ? hass.config.version : '';
@@ -991,6 +1050,9 @@ class MajUpdatesCard extends HTMLElement {
     this._root.innerHTML = html;
   }
 }
+window.__majPopClose = () => { window.__majPop = null; const w = document.getElementById('majp-dlg'); if (w) w.remove(); };
+window.addEventListener('popstate', () => window.__majPopClose());
+window.addEventListener('location-changed', () => window.__majPopClose());
 const build = (variables, hass) => {
   const v = variables || {};
   const esc = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -1115,6 +1177,15 @@ const build = (variables, hass) => {
     } else if (a === 'pwaitoff') {
       const w = [id, COMP[id]].filter(x => x && waiting(x))[0];
       if (w) { window.__majRead.bulk(['upd:' + w + '@' + (hh.states[w].attributes || {}).latest_version], false); stopWait(hh, w); window.__majToast('Plus en attente : la mise à jour est de nouveau proposée'); }
+    } else if (a === 'ptab') {
+      OPEN[el.getAttribute('data-k')] = id;
+      const box = el.closest('.majp');
+      box.querySelectorAll('.majp-t').forEach(x => x.setAttribute('data-on', x === el ? '1' : '0'));
+      box.querySelectorAll('.majp-p').forEach(x => x.setAttribute('data-on', x.getAttribute('data-pan') === id ? '1' : '0'));
+    } else if (a === 'pbig') {
+      popOpen(id);
+    } else if (a === 'pclose') {
+      window.__majPopClose();
     } else if (a === 'unlink') {
       const pr = PRIM[id];
       if (pr && window.confirm('Délier ces deux éléments ?')) window.__majLinks.patch({ [pr]: '' }, []);
@@ -1181,8 +1252,10 @@ const build = (variables, hass) => {
     } else if (a === 'info') {
       const ev = new Event('hass-more-info', { bubbles: true, composed: true });
       ev.detail = { entityId: id };
-      el.dispatchEvent(ev);
+      /* depuis le popup : le fermer d'abord, sinon il recouvre la fenêtre de Home Assistant */
+      if (el.closest('#majp-dlg')) { window.__majPopClose(); document.querySelector('home-assistant').dispatchEvent(ev); } else el.dispatchEvent(ev);
     } else if (a === 'nav') {
+      window.__majPopClose();
       window.history.pushState(null, '', el.getAttribute('data-url'));
       window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } }));
     } else if (a === 'open') {
@@ -1400,6 +1473,114 @@ const build = (variables, hass) => {
     if (vk === 'maj') out.push(['Changements majeurs possibles', RED, 'Changement de version majeure : lire le changelog avant d’installer.', 'mdi:alert-decagram-outline', true]);
     return out;
   };
+  /* éléments communs à la ligne et aux détails */
+  const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
+  const ban = (c, i2, t, wrap) => '<div style="display:flex;align-items:' + (wrap ? 'flex-start' : 'center') + ';gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;' + (wrap ? '' : 'white-space:nowrap;') + 'overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)"><span style="flex:none;margin-top:' + (wrap ? '2' : '0') + 'px">' + ic(i2, 13) + '</span><span style="min-width:0;' + (wrap ? 'word-break:break-word' : 'overflow:hidden;text-overflow:ellipsis') + '">' + esc(t) + '</span></div>';
+  const sNm = st => String((st.attributes || {}).friendly_name || st.entity_id).replace(/ (Mise à jour|Update)$/i, '');
+  const roleK = st => { const g = grpOf(st); return g === 'app' ? 'app' : (g === 'dash' ? 'dash' : 'int'); };
+  const ROLES = { app: ['Application', 'mdi:package-variant-closed', TEAL, 'l’application'], int: ['Intégration', 'mdi:puzzle-outline', PUR, 'l’intégration'], dash: ['Carte', 'mdi:view-dashboard-outline', 'hsl(262, 70%, 58%)', 'la carte'] };
+  const roleOf = st => ROLES[roleK(st)][0];
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  /* ce que chaque élément d'une paire demande à l'autre, d'après son changelog */
+  const needsOf = s => {
+    const c = COMP[s.entity_id] ? hass.states[COMP[s.entity_id]] : null;
+    if (!c) return [];
+    const one = (from, to) => {
+      const n0 = NOTES[from.entity_id + '|' + (from.attributes || {}).latest_version], t = to.attributes || {};
+      if (!(from.state === 'on' || waiting(from.entity_id)) || !n0 || n0.loading || n0.err) return [];
+      if (n0.pq === undefined) n0.pq = window.__majPairReqs(n0.text || '', roleK(to), sNm(to));
+      return n0.pq.map(r => {
+        const okv = ver => { const k = window.__majVc(ver, r.ver); return k === null ? null : (r.op === '=' ? k === 0 : (r.op === '<=' ? k <= 0 : k >= 0)); };
+        const now = r.ver ? okv(t.installed_version) : to.state !== 'on' && !waiting(to.entity_id), next = r.ver ? okv(t.latest_version) : true, both = to.state === 'on' || waiting(to.entity_id);
+        const st = now === null ? 'unk' : (now ? 'ok' : (both && next ? 'soon' : 'ko'));
+        const a = ROLES[roleK(from)][3], b = ROLES[roleK(to)][3], op = { '>=': ' ≥ ', '<=': ' ≤ ', '=': ' exactement en ' }[r.op];
+        return { st: st, line: r.line, label: r.ver ? cap(a) + ' demande ' + b + op + r.ver : cap(a) + ' demande de mettre aussi à jour ' + b,
+          sub: st === 'ok' ? (both && next === false ? 'Déjà rempli (tu as ' + t.installed_version + '), mais la ' + t.latest_version + ' ne conviendrait plus : n’installe pas les deux.' : (r.ver ? 'Déjà rempli : tu as ' + t.installed_version + '.' : 'L’autre est déjà à jour.')) : st === 'soon' ? (r.ver ? 'Tu as ' + t.installed_version + ' : rempli avec la ' + t.latest_version + ', donc installe les deux.' : 'Installe les deux.') : st === 'unk' ? 'À vérifier : version installée illisible.' : 'Tu as ' + t.installed_version + (both ? ' et la ' + t.latest_version + ' disponible ne convient pas.' : ' et aucune mise à jour ne convient pour l’instant : mieux vaut attendre.'), warn: st === 'ok' && both && next === false };
+      });
+    };
+    return one(s, c).concat(one(c, s));
+  };
+  const NC = { ok: [GRN, 'mdi:check-circle'], soon: [AMB, 'mdi:link-variant'], ko: [RED, 'mdi:alert-circle'], unk: [AMB, 'mdi:help-circle'] };
+  /* prérequis généraux, sans ceux qui visent l'autre élément de la paire (affichés à part) */
+  const prqRow = s => {
+    const q = prqOf(s), ln = needsOf(s).map(x => x.line);
+    if (!q || !ln.length) return q;
+    const f = arr => arr.filter(x => x.k === 'core' || ln.indexOf(x.line) < 0), r = { it: f(q.it), ko: f(q.ko), unk: f(q.unk), ok: f(q.ok) };
+    return r.it.length ? r : null;
+  };
+  /* bandeaux d'alerte d'un élément ; pfx = de qui vient l'alerte, dans une paire */
+  const bansOf = (s, pfx) => {
+    const an = anOf(s), prq = prqRow(s), w = !!pfx;
+    const prqShort = arr => arr.slice(0, 3).map(x => x.short + (x.have && x.st !== 'unk' ? ' (tu as ' + x.have + ')' : '')).join(' · ') + (arr.length > 3 ? ' · +' + (arr.length - 3) : '');
+    const prqBan = !prq ? '' : prq.ko.length ? ban(RED, 'mdi:alert-circle-outline', pfx + 'Prérequis non remplis : ' + prqShort(prq.ko) + (prq.ko[0].note ? ' · ' + prq.ko[0].note : ''), true) : prq.unk.length ? ban(AMB, 'mdi:help-circle-outline', pfx + 'Prérequis à vérifier : ' + prq.unk.slice(0, 3).map(x => x.short).join(' · ') + (prq.unk.length > 3 ? ' · +' + (prq.unk.length - 3) : ''), true) : ban(GRN, 'mdi:check-circle-outline', pfx + 'Prérequis remplis : ' + prqShort(prq.ok), true);
+    return (prq && prq.ko.length ? prqBan : '') + (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', pfx + 'Correctif de sécurité', w) : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', pfx + 'Correctif critique ou urgent', w) : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', pfx + 'Rupture de compatibilité annoncée', w) : '') + (prq && !prq.ko.length ? prqBan : '');
+  };
+  /* détails complets d'un élément ; big = changelog toujours ouvert (popup) */
+  const detailOf = (s, big) => {
+    const id = s.entity_id, a = s.attributes || {}, on = s.state === 'on', prog = a.in_progress;
+    const pct = typeof a.update_percentage === 'number' ? a.update_percentage : null, ep = a.entity_picture ? String(a.entity_picture) : '';
+    const nm = a.friendly_name || id, rk = on ? risksOf(s) : [], pre = isPre(s), sc = SCHE[id], prq = prqRow(s);
+    const rkChips = rk.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 6px">${rk.map(x => `<span title="${esc(x[2])}" style="display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:800;color:${mixC(x[1])};background:color-mix(in srgb, ${x[1]} 16%, transparent)">${ic(x[3], 12)}${esc(x[0])}</span>`).join('')}</div>` : '';
+    const feat = Number(a.supported_features || 0);
+    const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
+    const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
+    const spg = ep.match(/[/]api[/]hassio[/]addons[/]([^/]+)[/]/);
+    const navp = cu.indexOf('homeassistant://') === 0 ? '/' + cu.slice(16) : (spg ? '/config/app/' + spg[1] : '');
+    const navb = navp ? btn('nav', id, navp.indexOf('marketplace') >= 0 ? 'Page du marketplace' : (navp.indexOf('/app/') >= 0 ? 'Page de l’application' : 'Page de l’appareil'), navp.indexOf('marketplace') >= 0 ? 'spook:hacs' : 'mdi:application-outline', BLU, 'data-url="' + esc(navp) + '"') : '';
+    let notes = '';
+    if (feat & 16) notes = notesHtml(fetchNotes(id, a.latest_version, a.installed_version));
+    else if (a.release_summary) notes = `<div style="font-size:11.5px;color:var(--primary-text-color)">${esc(a.release_summary)}</div>`;
+    const infos = kv('Installée', a.installed_version) + kv('Disponible', a.latest_version) + kv('Ignorée', a.skipped_version) + kv('Titre', a.title) + kv('Résumé', a.release_summary) + kv('Auto-mise à jour', a.auto_update ? 'Oui' : 'Non') + kv('Détectée', !on && !prog ? '' : ago(Date.now() - Date.parse(s.last_changed))) + kv('Entité', id) + (pre ? kv('Type', 'Pré-version (bêta)') : '') + (sc ? kv('Planifiée', 'Update Manager · ' + fmtAt(sc.execute_at)) : '');
+    const manual = !prog && on && !canInst(s) ? `<div style="flex:1 0 100%;font-size:11.5px;font-weight:700;color:${mixC(AMB)}">${ic('mdi:hand-back-right-outline', 14)} Installation manuelle : cette mise à jour ne peut pas être installée depuis Home Assistant.</div>` : '';
+    const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${manual}${prog || !on || !canInst(s) ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !on || !(feat & 1) || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog || !on ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
+    const bar = prog && pct !== null ? `<div style="height:5px;border-radius:3px;margin:4px 0 8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:${pct}%;height:100%;border-radius:3px;background:${BLU}"></div></div>` : '';
+    const nk = id + '|' + a.latest_version, ne = NOTES[nk];
+    const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
+    const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
+    const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
+    const notesBlk = !notes ? '' : big ? `<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog</div><div data-notes="${id}" style="margin-top:4px">${notes}</div></div>` : `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>`;
+    return { top: bar + rkChips + infos + prqBlk, end: notesBlk + acts };
+  };
+  /* paire : boutons communs, puis un onglet par élément (deux colonnes dès que la place le permet) */
+  const PCSS = `.majp{container-type:inline-size}.majp-both{margin-top:4px;padding:8px 10px 10px;border-radius:10px;border:1.5px solid ${TEAL};background:color-mix(in srgb, ${TEAL} 9%, transparent)}.majp-h{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${mixC(TEAL)}}.majp-x{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:4px 2px;font-size:11.5px;letter-spacing:0;text-transform:none;cursor:pointer;touch-action:manipulation;user-select:none}.majp-g{display:grid;grid-template-columns:1fr 1fr;gap:6px}.majp-b{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;box-sizing:border-box;padding:4px 6px;border-radius:7px;border:1.5px solid ${TEAL};font-size:12px;line-height:1.2;font-weight:800;text-align:center;cursor:pointer;touch-action:manipulation;user-select:none;color:${mixC(TEAL)};background:var(--card-background-color)}.majp-b.f{grid-column:1/-1;min-height:42px;font-size:13px;color:#fff;background:hsl(188, 75%, 32%);border-color:hsl(188, 75%, 32%)}.majp-need{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--nc);background:color-mix(in srgb, var(--nc) 16%, var(--card-background-color));color:var(--primary-text-color)}.majp-tabs{display:flex;gap:4px;margin:10px 0 8px;padding:4px;border-radius:12px;background:color-mix(in srgb, var(--primary-text-color) 9%, transparent)}.majp-t{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;border-radius:9px;font-size:12.5px;font-weight:800;color:var(--secondary-text-color);cursor:pointer;touch-action:manipulation;user-select:none}.majp-t[data-on="1"]{color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color));background:var(--card-background-color);box-shadow:0 1px 3px rgba(0,0,0,.25)}.majp-p{min-width:0;box-sizing:border-box;padding:8px 10px 10px;border-radius:10px;border-top:3px solid var(--rc);background:color-mix(in srgb, var(--primary-text-color) 4%, transparent)}.majp-p[data-on="0"]{display:none}.majp-ph{display:none;align-items:center;gap:6px;margin-bottom:6px;font-size:13.5px;font-weight:800;color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color))}@container (min-width:640px){.majp-tabs{display:none}.majp-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin-top:10px}.majp-p[data-on="0"]{display:block}.majp-ph{display:flex}.majp-g{display:flex;flex-wrap:wrap}.majp-b{padding:4px 14px}.majp-row .majp-x{display:none}}`;
+  const pairOrd = s => { const c = hass.states[COMP[s.entity_id]]; return roleK(c) === 'app' && roleK(s) !== 'app' ? [c, s] : (roleK(s) === 'app' || PRIM[s.entity_id] === s.entity_id ? [s, c] : [c, s]); };
+  const pairHtml = (s, big) => {
+    const id = s.entity_id, c = hass.states[COMP[id]], two = pairOrd(s), pend = x => x.state === 'on' || waiting(x.entity_id), key = 'pt:' + PRIM[id];
+    const wt = [s, c].filter(x => waiting(x.entity_id))[0], bothOn = [s, c].every(x => okInst(x) || (waiting(x.entity_id) && canInst(x))), anyOn = pend(s) || pend(c), solo = [s, c].filter(x => x.state === 'on'), one = solo.length === 1 && !wt;
+    const cur = two.some(x => x.entity_id === OPEN[key]) ? OPEN[key] : (two.filter(pend)[0] || two[0]).entity_id;
+    const pb = (act, t, i2, f, m) => `<span class="majp-b${f ? ' f' : ''}" data-maj="${act}" data-mid="${m || id}">${ic(i2, f ? 18 : 15)}<span>${esc(t)}</span></span>`;
+    const need = needsOf(s).map(x => `<div class="majp-need" style="--nc:${x.warn ? RED : NC[x.st][0]}"><span style="display:flex;margin-top:1px;color:${mixC(x.warn ? RED : NC[x.st][0])}">${ic(NC[x.st][1], 20)}</span><div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:800;overflow-wrap:anywhere">${esc(x.label)}</div><div style="font-size:12px;font-weight:600">${esc(x.sub)}</div><div style="margin-top:2px;font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">« ${esc(x.line)} »</div></div></div>`).join('');
+    const info = one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : (wt && solo.length ? ban(BLU, 'mdi:timer-sand', 'L’autre attendait cette mise à jour : « Lu pour les deux » les envoie ensemble à Update Manager.', true) : '');
+    const both = `<div class="majp-both"><div class="majp-h">${ic('mdi:link-variant', 15)}<span>Pour les deux</span>${big ? '' : `<span class="majp-x" data-maj="pbig" data-mid="${id}">${ic('mdi:arrow-expand', 15)}Agrandir</span>`}</div>${need}${info ? `<div style="margin-bottom:8px">${info}</div>` : ''}<div class="majp-g">${bothOn ? pb('pinst', 'Installer les deux', 'mdi:download-multiple', true) : ''}${anyOn ? pb('pread', 'Lu pour les deux', 'mdi:eye-check-outline') : ''}${one ? pb('pwait', 'Attendre l’autre', 'mdi:timer-sand', false, solo[0].entity_id) : ''}${wt ? pb('pwaitoff', 'Ne plus attendre', 'mdi:timer-sand-off') : ''}${pb('unlink', 'Délier', 'mdi:link-variant-off')}</div></div>`;
+    const flag = x => { const an = anOf(x), q = prqRow(x); return !pend(x) ? ['mdi:check-circle-outline', GRN] : (an && (an.brk || an.sec || an.hot)) || (q && q.ko.length) ? ['mdi:alert-octagon-outline', RED] : waiting(x.entity_id) ? ['mdi:timer-sand', BLU] : null; };
+    const tabs = `<div class="majp-tabs">${two.map(x => { const r = ROLES[roleK(x)], f = flag(x); return `<div class="majp-t" data-maj="ptab" data-mid="${x.entity_id}" data-k="${esc(key)}" data-on="${x.entity_id === cur ? 1 : 0}" style="--rc:${r[2]}">${ic(r[1], 17)}<span>${r[0]}</span>${f ? `<span style="display:flex;color:${mixC(f[1])}">${ic(f[0], 15)}</span>` : ''}</div>`; }).join('')}</div>`;
+    const pans = two.map(x => {
+      const r = ROLES[roleK(x)], dt = detailOf(x, big), xa = x.attributes || {}, vk = VK[vkind(x)], k0 = 'upd:' + x.entity_id, own = x.entity_id === id;
+      const st = pend(x) ? (waiting(x.entity_id) ? chip('En attente de l’autre', BLU) : '') : chip('À jour', GRN);
+      return `<div class="majp-p" data-pan="${x.entity_id}" data-on="${x.entity_id === cur ? 1 : 0}" style="--rc:${r[2]}"><div class="majp-ph">${ic(r[1], 18)}<span style="flex:1">${r[0]}</span>${pend(x) ? chip(vk[0], vk[1]) : ''}</div><div style="font-size:12.5px;font-weight:700;color:var(--primary-text-color);overflow-wrap:anywhere;margin-bottom:4px">${esc(sNm(x))} ${st}</div>${dt.top}${own ? '' : window.__majNoteHtml(k0) + window.__majTaskHtml(k0, 'maj')}${dt.end}</div>`;
+    }).join('');
+    return `<div class="majp${big ? '' : ' majp-row'}">${both}${tabs}<div class="majp-cols">${pans}</div></div>`;
+  };
+  /* popup « Agrandir » d'une paire : plein écran sur téléphone, deux colonnes sur grand écran */
+  const popFill = () => {
+    const w = document.getElementById('majp-dlg'), id = window.__majPop;
+    if (!w) return;
+    const s = hass.states[id];
+    if (!s || !COMP[id]) { window.__majPopClose(); return; }
+    w.querySelector('[data-pt]').textContent = sNm(s);
+    w.querySelector('[data-pb]').innerHTML = '<style>summary::-webkit-details-marker{display:none}' + PCSS + '</style>' + pairHtml(s, true);
+  };
+  const popOpen = id => {
+    window.__majPopClose();
+    window.__majPop = id;
+    const w = document.createElement('div'), t0 = Date.now();
+    w.id = 'majp-dlg';
+    w.style.cssText = 'position:fixed;inset:0;z-index:99998;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));box-sizing:border-box';
+    w.innerHTML = `<div class="maj-root" role="dialog" aria-modal="true" style="width:100%;max-width:1100px;max-height:100%;display:flex;flex-direction:column;box-sizing:border-box;border-radius:14px;overflow:hidden;background:var(--card-background-color, #fff);color:var(--primary-text-color, #000);box-shadow:0 8px 30px rgba(0,0,0,.4);font-family:var(--ha-font-family-body, Roboto, sans-serif)"><div style="flex:none;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;border-bottom:1px solid var(--divider-color)"><b data-pt style="flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b><span data-maj="pclose" role="button" aria-label="Fermer" style="flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation">${ic('mdi:close', 24)}</span></div><div data-pb style="flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 12px 14px"></div></div>`;
+    w.addEventListener('click', ev => { if (ev.target === w && Date.now() - t0 > 600) window.__majPopClose(); });
+    document.body.appendChild(w);
+    popFill();
+  };
   const row = (s, i, flat) => {
     const id = s.entity_id, a = s.attributes || {};
     const vk = VK[vkind(s)], kc = vk[1];
@@ -1415,53 +1596,29 @@ const build = (variables, hass) => {
     const isrc = isBr ? (tk ? ep + '?token=' + tk : '') : ep;
     const pic = `<span style="position:relative;flex:none;width:28px;height:28px;display:block">${circ(AMB, 'mdi:package-up', 28)}${ep ? `<img alt="" ${isrc ? 'src="' + esc(isrc) + '"' : ''} ${isBr ? 'data-majimg="' + esc(ep) + '"' : ''} data-fb="${esc(avatar)}" style="position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;object-fit:contain" onerror="if(this.dataset.fb&&!this.dataset.t){this.dataset.t=1;this.src=this.dataset.fb}else{this.style.display='none'}">` : ''}</span>`;
     const rk = risksOf(s);
-    const rkChips = rk.length ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 6px">${rk.map(x => `<span title="${esc(x[2])}" style="display:inline-flex;align-items:center;gap:3px;padding:1px 8px 1px 5px;border-radius:9px;font-size:10.5px;font-weight:800;color:${mixC(x[1])};background:color-mix(in srgb, ${x[1]} 16%, transparent)">${ic(x[3], 12)}${esc(x[0])}</span>`).join('')}</div>` : '';
+    if (COMP[id] && hass.states[COMP[id]] && hass.states[COMP[id]].state === 'on') risksOf(hass.states[COMP[id]]).forEach(x => { if (!rk.some(y => y[0] === x[0])) rk.push(x); });
     const rkIcon = rk.length ? `<span style="flex:none;display:flex;gap:3px;align-items:center">${rk.slice().sort((p, q) => (q[4] ? 1 : 0) - (p[4] ? 1 : 0) || (q[1] === RED ? 1 : 0) - (p[1] === RED ? 1 : 0)).map(x => `<span title="${esc(x[0])}" style="display:flex;color:${mixC(x[1])};opacity:${x[4] ? 1 : .7}">${ic(x[3], x[4] ? 17 : 15)}</span>`).join('')}</span>` : '';
     const an = anOf(s), pre = isPre(s), sc = SCHE[id];
-    const cid = COMP[id], cst = cid ? hass.states[cid] : null;
-    const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
+    const cid = COMP[id], cst = cid ? hass.states[cid] : null, cOn = !!cst && (cst.state === 'on' || waiting(cid)), csc = cst && SCHE[cid];
+    if (cst && Number((cst.attributes || {}).supported_features || 0) & 16) fetchNotes(cid, cst.attributes.latest_version, cst.attributes.installed_version);
     const rk0 = 'upd:' + id + '@' + a.latest_version, rd = window.__majRead.has(rk0);
-    const ban = (c, i2, t, wrap) => '<div style="display:flex;align-items:' + (wrap ? 'flex-start' : 'center') + ';gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;' + (wrap ? '' : 'white-space:nowrap;') + 'overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)"><span style="flex:none;margin-top:' + (wrap ? '2' : '0') + 'px">' + ic(i2, 13) + '</span><span style="min-width:0;' + (wrap ? 'word-break:break-word' : 'overflow:hidden;text-overflow:ellipsis') + '">' + esc(t) + '</span></div>';
-    const prq = prqOf(s);
-    const prqShort = arr => arr.slice(0, 3).map(x => x.short + (x.have && x.st !== 'unk' ? ' (tu as ' + x.have + ')' : '')).join(' · ') + (arr.length > 3 ? ' · +' + (arr.length - 3) : '');
-    const prqBan = !prq ? '' : prq.ko.length ? ban(RED, 'mdi:alert-circle-outline', 'Prérequis non remplis : ' + prqShort(prq.ko) + (prq.ko[0].note ? ' · ' + prq.ko[0].note : ''), true) : prq.unk.length ? ban(AMB, 'mdi:help-circle-outline', 'Prérequis à vérifier : ' + prq.unk.slice(0, 3).map(x => x.short).join(' · ') + (prq.unk.length > 3 ? ' · +' + (prq.unk.length - 3) : ''), true) : ban(GRN, 'mdi:check-circle-outline', 'Prérequis remplis : ' + prqShort(prq.ok), true);
-    const bans = (prq && prq.ko.length ? prqBan : '') + (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', 'Correctif de sécurité') : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', 'Correctif critique ou urgent') : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', 'Rupture de compatibilité annoncée') : '') + (prq && !prq.ko.length ? prqBan : '');
-    const pills = [cst ? pill('Liée', TEAL, 'mdi:link-variant', 'Application et intégration compagnon : à mettre à jour ensemble.') : '', pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const needB = cst ? needsOf(s).filter(x => x.st !== 'ok' || x.warn).map(x => `<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;padding:5px 8px;border-radius:7px;border:1.5px solid ${NC[x.warn ? 'ko' : x.st][0]};font-size:11.5px;font-weight:800;line-height:1.3;color:var(--primary-text-color);background:color-mix(in srgb, ${NC[x.warn ? 'ko' : x.st][0]} 18%, transparent)"><span style="display:flex;color:${mixC(NC[x.warn ? 'ko' : x.st][0])}">${ic(NC[x.warn ? 'ko' : x.st][1], 15)}</span><span style="min-width:0">${esc(x.label)}</span></div>`).join('') : '';
+    const bans = needB + (cst ? pairOrd(s).filter(x => x === s || cOn).map(x => bansOf(x, roleOf(x) + ' : ')).join('') : bansOf(s, ''));
+    const vLine = x => { const xa = x.attributes || {}, on = x.state === 'on' || waiting(x.entity_id), r = ROLES[roleK(x)]; return `<div style="display:flex;align-items:center;gap:4px;min-width:0"><span style="display:flex;color:${mixC(r[2])}">${ic(r[1], 14)}</span><span style="flex:none;width:68px">${r[0]}</span><span style="min-width:0;overflow-wrap:anywhere">${esc(xa.installed_version || '?')}${on ? ' → <b style="color:' + mixC(VK[vkind(x)][1]) + '">' + esc(xa.latest_version || '?') + '</b>' + (waiting(x.entity_id) ? ' · en attente' : '') : ' · à jour'}</span></div>`; };
+    const pills = [cst ? pill('Liée', TEAL, 'mdi:link-variant', 'Application et intégration compagnon : à mettre à jour ensemble.') : '', pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
     const chk = prog || !canInst(s) ? '' : `<span data-maj="chk" data-mid="${id}" style="flex:none;width:32px;height:32px;margin:-4px -2px -4px -6px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation"><span style="width:20px;height:20px;border-radius:6px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ${sel ? GRN : 'var(--secondary-text-color)'};background:${sel ? GRN : 'transparent'}">${sel ? ic('mdi:check', 15) : ''}</span></span>`;
-    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b></div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${(bans ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + '</div>' : '') + window.__majActs({ mode: 'maj', pin: 'upd:' + id, note: 'upd:' + id, task: 'upd:' + id, ver: a.latest_version, name: nm, read: rk0 }) + (window.__majNoteHtml('upd:' + id) ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majNoteHtml('upd:' + id) + '</div>' : '') + (window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : '')}</summary>`;
-    const feat = Number(a.supported_features || 0);
-    const rg = RG[id] || {}, dvc = rg.device_id ? DV[rg.device_id] : null;
-    const cu = dvc && dvc.configuration_url ? String(dvc.configuration_url) : '';
-    const spg = ep.match(/[/]api[/]hassio[/]addons[/]([^/]+)[/]/);
-    const navp = cu.indexOf('homeassistant://') === 0 ? '/' + cu.slice(16) : (spg ? '/config/app/' + spg[1] : '');
-    const navb = navp ? btn('nav', id, navp.indexOf('marketplace') >= 0 ? 'Page du marketplace' : (navp.indexOf('/app/') >= 0 ? 'Page de l’application' : 'Page de l’appareil'), navp.indexOf('marketplace') >= 0 ? 'spook:hacs' : 'mdi:application-outline', BLU, 'data-url="' + esc(navp) + '"') : '';
-    let notes = '';
-    if (feat & 16) notes = notesHtml(fetchNotes(id, a.latest_version, a.installed_version));
-    else if (a.release_summary) notes = `<div style="font-size:11.5px;color:var(--primary-text-color)">${esc(a.release_summary)}</div>`;
-    const infos = kv('Installée', a.installed_version) + kv('Disponible', a.latest_version) + kv('Ignorée', a.skipped_version) + kv('Titre', a.title) + kv('Résumé', a.release_summary) + kv('Auto-mise à jour', a.auto_update ? 'Oui' : 'Non') + kv('Détectée', ago(Date.now() - Date.parse(s.last_changed))) + kv('Entité', id) + (pre ? kv('Type', 'Pré-version (bêta)') : '') + (sc ? kv('Planifiée', 'Update Manager · ' + fmtAt(sc.execute_at)) : '');
-    const manual = !prog && !canInst(s) ? `<div style="flex:1 0 100%;font-size:11.5px;font-weight:700;color:${mixC(AMB)}">${ic('mdi:hand-back-right-outline', 14)} Installation manuelle : cette mise à jour ne peut pas être installée depuis Home Assistant.</div>` : '';
-    const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${manual}${prog || !canInst(s) ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !(feat & 1) || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
-    const bar = prog && pct !== null ? `<div style="height:5px;border-radius:3px;margin:4px 0 8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:${pct}%;height:100%;border-radius:3px;background:${BLU}"></div></div>` : '';
-    const nk = id + '|' + a.latest_version, ne = NOTES[nk];
-    const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
-    const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
-    const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
-    const sNm = st => String((st.attributes || {}).friendly_name || st.entity_id).replace(/ (Mise à jour|Update)$/i, '');
-    const roleOf = st => grpOf(st) === 'app' ? 'Application' : 'Intégration';
-    const pLine = st => { const a2 = st.attributes || {}, on = st.state === 'on', wt = waiting(st.entity_id); return `<div style="display:flex;gap:8px;align-items:center;font-size:11.5px;padding:1px 0"><span style="flex:none;width:84px;color:var(--secondary-text-color)">${roleOf(st)}</span><span style="min-width:0;flex:1;font-weight:600;overflow-wrap:anywhere">${esc(sNm(st))} · ${on || wt ? esc(a2.installed_version) + ' → ' + esc(a2.latest_version) : esc(a2.installed_version || '')}</span><span style="flex:none;font-size:10px;font-weight:800;color:${mixC(on ? AMB : (wt ? BLU : GRN))}">${on ? 'À installer' : (wt ? 'En attente' : 'À jour')}</span></div>`; };
+    const sum = `<summary data-maj="toggle" data-mid="${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 0;outline:none">${chk}${pic}<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(cst ? sNm(s) : nm)}</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${cst ? '' : `${gt}${esc(a.installed_version || '?')} → <b style="color:${mixC(kc)}">${esc(a.latest_version || '?')}</b>`}</div>${pills ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + pills + '</div>' : ''}</div>${kb}${rkIcon}${prog ? chip(pct !== null ? Math.round(pct) + ' %' : 'En cours', BLU) : ''}<span class="maj-chev" style="color:var(--secondary-text-color);display:flex;transform:${OPEN[id] ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 20)}</span>${(cst ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px;font-size:12px;line-height:1.5;color:var(--secondary-text-color)">' + pairOrd(s).map(vLine).join('') + '</div>' : '') + (bans ? '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:-2px;padding-left:' + (prog ? 38 : 62) + 'px">' + bans + '</div>' : '') + window.__majActs({ mode: 'maj', pin: 'upd:' + id, note: 'upd:' + id, task: 'upd:' + id, ver: a.latest_version, name: nm, read: rk0 }) + (window.__majNoteHtml('upd:' + id) ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majNoteHtml('upd:' + id) + '</div>' : '') + (window.__majTaskHtml('upd:' + id, 'maj') ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:' + (prog ? 38 : 62) + 'px">' + window.__majTaskHtml('upd:' + id, 'maj') + '</div>' : '')}</summary>`;
     let pairBlk = '';
-    if (cst) {
-      const wt = waiting(cst.entity_id), bothOn = okInst(s) && (okInst(cst) || (wt && canInst(cst))), anyOn = s.state === 'on' || cst.state === 'on' || wt, one = (s.state === 'on') !== (cst.state === 'on') && !wt;
-      pairBlk = `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${TEAL} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">${ic('mdi:link-variant', 12)} Application + intégration liées</div>${pLine(s)}${pLine(cst)}${one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : ''}${wt && s.state === 'on' ? ban(BLU, 'mdi:timer-sand', 'L’autre attendait cette mise à jour : « Lu pour les deux » les envoie ensemble à Update Manager.', true) : ''}<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${bothOn ? btn('pinst', id, 'Installer les deux', 'mdi:download-multiple', GRN) : ''}${anyOn ? btn('pread', id, 'Lu pour les deux', 'mdi:eye-check-outline', GRY) : ''}${s.state === 'on' && !okInst(cst) && !wt ? btn('pwait', id, 'Attendre l’autre', 'mdi:timer-sand', BLU) : ''}${wt ? btn('pwaitoff', id, 'Ne plus attendre', 'mdi:timer-sand-off', GRY) : ''}${btn('unlink', id, 'Délier', 'mdi:link-variant-off', GRY)}</div></div>`;
-    } else if (!prog && ['app', 'mkint', 'off', 'mkoth', 'dash'].indexOf(grpOf(s)) >= 0) {
+    if (!cst && !prog && ['app', 'mkint', 'off', 'mkoth', 'dash'].indexOf(grpOf(s)) >= 0) {
       const isA = grpOf(s) === 'app', open = window.__majLinkOpen === id;
       const opts = open ? allU.filter(x => x.entity_id !== id && (grpOf(x) === 'app') !== isA && grpOf(x) !== 'ha' && grpOf(x) !== 'fw').sort((x, y) => sNm(x).localeCompare(sNm(y))).map(x => `<option value="${esc(x.entity_id)}">${esc(sNm(x))}${x.state === 'on' ? ' · à installer' : ''}</option>`).join('') : '';
       pairBlk = `<div style="margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:6px">${btn('lkopen', id, isA ? 'Lier à une intégration' : 'Lier à une application', 'mdi:link-variant-plus', GRY)}${open ? `<select data-a="${esc(id)}" onchange="window.__majLinkPick(this)" style="max-width:100%;padding:5px 8px;border-radius:10px;font-size:12px;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color)"><option value="">Choisir…</option>${opts}</select>` : ''}</div>`;
     }
-    const det = `<div style="padding:0 0 10px 38px">${bar}${rkChips}${infos}${prqBlk}${pairBlk}${notes ? `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>` : ''}${acts}</div>`;
+    const dt = cst ? null : detailOf(s);
+    const det = cst ? `<div style="padding:0 0 10px">${pairHtml(s)}</div>` : `<div style="padding:0 0 10px 38px">${dt.top}${pairBlk}${dt.end}</div>`;
     const dtl = `<details ${OPEN[id] ? 'open' : ''}>${sum}${det}</details>`;
     return `<div style="${i ? 'border-top:1px solid var(--divider-color);' : ''}${sel ? 'background:color-mix(in srgb, ' + GRN + ' 9%, transparent);' : ''}${window.__majPinRow(window.__majPins.has('upd:' + id))}${window.__majReadRow(rd)}border-left:3px solid ${kc};padding-left:8px;margin:1px 0">${dtl}</div>`;
   };
@@ -1520,13 +1677,13 @@ const build = (variables, hass) => {
   const FLT = window.__majF || 'all', SRT = window.__majS || 'grp';
   const inProg = s => ((s.attributes || {}).in_progress ? 1 : 0);
   const nmOf = s => String((s.attributes || {}).friendly_name || s.entity_id);
-  const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.brk ? 400 : 0) + (() => { const q = prqOf(s); return q && q.ko.length ? 450 : 0; })() + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
+  const sevOf = s => { const an2 = anOf(s); return (an2 && an2.sec ? 1000 : 0) + (an2 && an2.hot ? 500 : 0) + (an2 && an2.brk ? 400 : 0) + (() => { const q = prqRow(s); return (q && q.ko.length) || needsOf(s).some(x => x.st === 'ko' || x.warn) ? 450 : 0; })() + (an2 && an2.fix ? 200 : 0) + ({ maj: 300, min: 100, pat: 50, unk: 0 }[vkind(s)] || 0) + (risksOf(s).some(x => x[4]) ? 20 : 0); };
   const PRED = {
     all: () => true,
     pin: s => window.__majPins.has('upd:' + s.entity_id),
     maj: s => vkind(s) === 'maj',
     brk: s => { const an2 = anOf(s); return !!(an2 && an2.brk); },
-    prq: s => { const q = prqOf(s); return !!(q && (q.ko.length || q.unk.length)); },
+    prq: s => { const q = prqRow(s); return !!(q && (q.ko.length || q.unk.length)) || needsOf(s).some(x => x.st !== 'ok' || x.warn); },
     unread: s => !window.__majRead.has('upd:' + s.entity_id + '@' + (s.attributes || {}).latest_version),
     read: s => window.__majRead.has('upd:' + s.entity_id + '@' + (s.attributes || {}).latest_version),
     sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
@@ -1573,7 +1730,8 @@ const build = (variables, hass) => {
   else if (n) runHtml = `<div data-maj="runsel" style="${bigBase}cursor:${nSel ? 'pointer' : 'default'};color:${nSel ? '#fff' : 'var(--secondary-text-color)'};background:${nSel ? GRN : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)'};${nSel ? 'box-shadow:0 2px 8px color-mix(in srgb, ' + GRN + ' 45%, transparent)' : ''}">${ic('mdi:download-multiple', 22)}<span>${nSel ? 'Mettre à jour (' + nSel + (nPreSel ? ' · dont ' + nPreSel + ' pré-version' + (nPreSel > 1 ? 's' : '') : '') + ')' : 'Cocher des lignes à mettre à jour'}</span></div><div style="display:flex;justify-content:flex-end;gap:4px;margin-top:2px">${lnk('selall', 'Tout cocher')}${nPreL ? lnk('selstable', 'Tout sauf pré-versions') : ''}${nPreSel ? lnk('unpre', 'Décocher les pré-versions') : ''}${nSel ? lnk('selnone', 'Tout décocher') : ''}</div>`;
   if (RN && !RN.on && (RN.err.length || RN.ok)) runHtml += `<div style="margin-top:6px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ${RN.err.length ? RED : GRN} 12%, transparent)">${RN.ok ? '<div><b>' + RN.ok + ' mise' + (RN.ok > 1 ? 's' : '') + ' à jour lancée' + (RN.ok > 1 ? 's' : '') + '</b></div>' : ''}${RN.err.map(x => '<div style="color:' + mixC(RED) + '">Échec : ' + esc(x) + '</div>').join('')}</div>`;
   fetchRep();
-  return `<style>summary::-webkit-details-marker{display:none}@keyframes majspin{to{transform:rotate(360deg)}}</style><div class="maj-root" style="${BOX}">${head}${planHtml}${ctlHtml}${n ? window.__majReadAllBar('maj', 'upd', listF.reduce((o, x) => { o.push('upd:' + x.entity_id + '@' + (x.attributes || {}).latest_version); const c = hass.states[COMP[x.entity_id]]; if (c && c.state === 'on' && PRIM[x.entity_id] === x.entity_id) o.push('upd:' + c.entity_id + '@' + (c.attributes || {}).latest_version); return o; }, []), v) : ''}${runHtml}<div data-rep="restart">${repBlock('restart')}</div><div style="margin-top:4px">${body}</div><div data-rep="removed">${repBlock('removed')}</div></div>`;
+  if (window.__majPop) popFill();
+  return `<style>summary::-webkit-details-marker{display:none}@keyframes majspin{to{transform:rotate(360deg)}}${PCSS}</style><div class="maj-root" style="${BOX}">${head}${planHtml}${ctlHtml}${n ? window.__majReadAllBar('maj', 'upd', listF.reduce((o, x) => { o.push('upd:' + x.entity_id + '@' + (x.attributes || {}).latest_version); const c = hass.states[COMP[x.entity_id]]; if (c && c.state === 'on' && PRIM[x.entity_id] === x.entity_id) o.push('upd:' + c.entity_id + '@' + (c.attributes || {}).latest_version); return o; }, []), v) : ''}${runHtml}<div data-rep="restart">${repBlock('restart')}</div><div style="margin-top:4px">${body}</div><div data-rep="removed">${repBlock('removed')}</div></div>`;
 };
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
