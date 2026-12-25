@@ -78,7 +78,17 @@ Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) 
 
 ## Application + intégration compagnon
 
-Beaucoup d'applications ont une intégration compagnon, mises à jour ensemble. La carte Mises à jour repère ces paires (même nom, ou même dépôt GitHub que l'intégration, sans ambiguïté) et les regroupe sur une seule ligne, avec une pastille « Liée » : la ligne de l'intégration est masquée et la ligne dépliée montre les deux versions et leur état.
+Beaucoup d'applications ont une intégration compagnon, mises à jour ensemble. La carte Mises à jour repère ces paires (même nom, ou même dépôt GitHub que l'intégration, sans ambiguïté) et les regroupe sur une seule ligne, avec une pastille « Liée ». La ligne fermée montre les deux versions, et chaque alerte dit si elle vient de l'application ou de l'intégration.
+
+La ligne dépliée a deux parties :
+- un cadre **Pour les deux**, avec les boutons qui agissent sur la paire (voir plus bas) ;
+- un **onglet par élément** : risques, versions, prérequis, changelog avec traduction et boutons propres à cet élément, même s'il est déjà à jour ou en attente. Quand la carte fait au moins 640 px de large, les deux s'affichent côte à côte.
+
+**Agrandir** ouvre la paire dans un popup, en deux colonnes sur grand écran.
+
+**Version de l'autre demandée.** Si le changelog de l'un demande une version de l'autre (« Requires add-on 0.6.6 or newer », « only works with… », « 0.6.6 or older ») ou de les mettre à jour ensemble, un encadré l'annonce : orange si installer les deux suffit, rouge si aucune version disponible ne convient, vert si c'est déjà rempli. La phrase du changelog est citée. La détection repose sur des phrases courantes (anglais et français) : une formulation inhabituelle peut passer inaperçue.
+
+Boutons du cadre « Pour les deux » :
 - **Installer les deux** : l'application d'abord, puis l'intégration (réglable avec `pair_order`). Cocher la ligne et « Mettre à jour (N) » installent aussi le compagnon.
 - **Lu pour les deux** : marque les deux comme lus et les déclare « prêts » dans Update Manager.
 - **Attendre l'autre** : quand un seul des deux a une mise à jour, marque l'élément comme lu mais ne l'envoie pas à Update Manager. Sa mise à jour est ignorée dans Home Assistant jusqu'à l'arrivée de celle de l'autre ; « Lu pour les deux » les envoie alors ensemble (« Ne plus attendre » annule).

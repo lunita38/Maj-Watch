@@ -1,5 +1,17 @@
 # Journal des versions
 
+## Non publié
+
+### Nouveau
+- **Paires application + intégration : les détails des deux.** La ligne dépliée a maintenant un onglet par élément, chacun avec ses risques, ses prérequis, son changelog (traduction comprise) et ses boutons, même quand l'un des deux est à jour ou en attente. Dès que la place le permet (640 px), les deux s'affichent côte à côte.
+- **« Agrandir »** ouvre la paire dans un popup : presque plein écran sur téléphone, deux colonnes sur grand écran.
+- **Version de l'autre demandée** : quand le changelog de l'un demande une version précise de l'autre (« Requires add-on 0.6.6 or newer ») ou de les mettre à jour ensemble, un encadré le met en valeur sur la ligne et dans les détails. Orange : rempli en installant les deux. Rouge : aucune version disponible ne convient. Vert : déjà rempli.
+
+### Modifié
+- Les boutons qui agissent sur les deux (Installer les deux, Lu pour les deux, Attendre l'autre, Délier) sont dans un cadre « Pour les deux », avec une forme et une couleur différentes des boutons propres à un élément.
+- La ligne fermée d'une paire montre les deux versions, et ses alertes disent si elles viennent de l'application ou de l'intégration.
+- Le filtre « Prérequis » et le tri par gravité tiennent compte de ces demandes entre les deux éléments.
+
 ## 1.7.2
 
 ### Nouveau
