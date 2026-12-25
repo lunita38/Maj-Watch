@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.8.0
 
 ### Nouveau
 - **Paires application + intégration : les détails des deux.** La ligne dépliée a maintenant un onglet par élément, chacun avec ses risques, ses prérequis, son changelog (traduction comprise) et ses boutons, même quand l'un des deux est à jour ou en attente. Dès que la place le permet (640 px), les deux s'affichent côte à côte.
