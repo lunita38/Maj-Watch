@@ -66,6 +66,10 @@ Chaque heure de collecte, l'intégration compare l'état des éléments épingl�
 
 La première observation d'un élément sert de référence et ne notifie pas. L'option « Notifications des éléments épinglés » se règle dans la configuration de l'intégration.
 
+## À la main ou automatique
+
+Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
+
 ## Historique long, tendances et quota
 
 L'intégration enregistre chaque mise à jour installée (jusqu'à 5 000 événements), même quand aucun tableau de bord n'est ouvert. Avec un jeton, elle relève aussi une fois par semaine l'activité de chaque dépôt (jusqu'à 2 ans) et conserve l'historique du quota GitHub. La carte **Tendances et données** en tire :

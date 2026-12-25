@@ -10,6 +10,7 @@
   - **Pré-versions** : pastille « Liée », version du compagnon, et encadré quand la pré-version demande une version de l'autre ou de les mettre à jour ensemble.
 
 ### Modifié
+- Historique : une icône sur la frise dit si la mise à jour a été installée à la main ou par Update Manager, à la place de la pastille « Manuelle » ou « Auto ». La légende est tout en bas de la carte.
 - La pastille « Liée » est juste après le nom de la ligne, dans toutes les cartes qui montrent des éléments liés. Un nom trop long passe à la ligne au lieu d'être coupé.
 - **En-tête** et **Mises à jour** : une paire compte pour 1 dans les totaux et les filtres (« 4 à installer (dont 1 paire) »).
 - Pré-versions : les boutons Épingler, Note, Tâche et Lu prennent toute la largeur ; leurs libellés étaient coupés sur téléphone.
