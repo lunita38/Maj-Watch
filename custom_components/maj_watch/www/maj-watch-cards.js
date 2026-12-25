@@ -306,20 +306,40 @@ window.__majReqs = text => {
    to = rôle de l'élément demandé ('app', 'int' ou 'dash'), name = son nom. Renvoie { op, ver, line } ; ver vide = « à mettre à jour ensemble » */
 window.__majPairReqs = (text, to, name) => {
   const ROLE = { app: /\b(?:add-?ons?|apps?|applications?)\b/gi, int: /\b(?:custom[ _-]components?|integrations?|intégrations?|components?|composants?)\b/gi, dash: /\b(?:cards?|cartes?|plugins?)\b/gi };
-  const KEY = /\b(?:requires?|required|requiring|needs?|needed|minimum|at least|must|depends? on|compatible (?:only )?with|only works? with|works? only with|prerequisites?)\b|nécessit|necessit|requier|requis|prérequis|au moins|minimal|demande|doit|compatible (?:uniquement )?avec|>=|≥|<=|≤|\b(?:or|and) (?:newer|later|above|higher|up|older|lower|earlier)\b|ou (?:plus|ultérieure|supérieure)/i;
+  const KEY = /\b(?:requires?|required|requiring|needs?|needed|minimum|at least|must|depends? on|compatible (?:only )?with|only works? with|works? only with|pairs? with|paired(?: with)?|companion release|goes with|use with|alongside|prerequisites?)\b|nécessit|necessit|requier|requis|prérequis|au moins|minimal|demande|doit|compatible (?:uniquement )?avec|>=|≥|<=|≤|\b(?:or|and) (?:newer|later|above|higher|up|older|lower|earlier)\b|ou (?:plus|ultérieure|supérieure)/i;
   const NOT = /\b(?:no longer|not required|not needed|doesn.t (?:need|require)|does not (?:need|require)|optional)\b|(?:n.est|ne .{0,20}) plus|facultati|optionnel/i;
-  const BOTH = /\b(?:both|together|same time|also|as well|too|first|matching|same version)\b|les deux|ensemble|en même temps|aussi|d.abord|même version/i, UPD = /\b(?:updat\w*|upgrad\w*|install\w*|matching|same version)\b|mettre à jour|mets à jour|mise à jour|même version/i;
+  const BOTH = /\b(?:both|together|same time|also|as well|too|first|matching|same version)\b|les deux|ensemble|en même temps|aussi|d.abord|même version/i;
+  /* une consigne (« update the add-on… »), pas une phrase qui raconte (« the integration now updates… ») */
+  const NOUN = '(?:add-?ons?|apps?|applications?|custom[ _-]components?|integrations?|intégrations?|components?|composants?|cards?|cartes?|plugins?)';
+  const ASK = new RegExp('(?:^|[.,:;!(—–-] *|\\b(?:please|must|should|to|also|and|then|always|aussi|pensez à|pense à|faut|de) +)(?:update|upgrade|install|mets? à jour|mettez à jour|mettre à jour|installe[rz]?) (?:[^.,;]{0,40} )?' + NOUN + '(?= *(?:$|[.,;:!()&/+]|(?:and|too|first|also|as|via|to|together|at|before|in|from|then|with|et|aussi|ensemble|en|avant|d.abord|via|avec)\\b))', 'i');
+  const SAME = new RegExp('(?:' + NOUN + '.*\\b(?:must|should|needs?|have|has|doivent|doit)\\b.*(?:updated|upgraded|installed|same version|matching|à jour|même version))|(?:\\b(?:must|should|needs?|doivent|doit)\\b.*(?:same|matching|même) version.*' + NOUN + ')', 'i');
+  /* « versions older than X are no longer supported » veut dire « X ou plus » */
+  const DROP = /\b(?:no longer (?:supported|compatible|works?)|not (?:supported|compatible)|unsupported|incompatible|drop(?:s|ped|ping)? support|won.t work|will not work|does(?:n.t| not) work)\b|plus (?:pris en charge|compatibles?|supportée?s?)|pas compatibles?/i;
+  const UNDER = /(?:\b(?:older|lower|earlier|less) than|\bbelow|\bbefore|\bprior to|\bunder|<|antérieure?s? à|inférieure?s? à|avant(?: la)?)\s*(?:version )?[vV]?$/i;
+  const FIX = /^(?:fix\w*|resolv\w*|corrig\w*|correct\w*)\b[^(;:—–]*$/i;
   const nrm = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
   const nn = nrm(name), out = [];
-  /* un long paragraphe est lu phrase par phrase */
+  /* lu phrase par phrase : la consigne est souvent noyée dans un paragraphe */
   const lines = [];
-  String(window.__majFr(text || '')).split(String.fromCharCode(10)).forEach(l => l.length > 160 ? lines.push(...l.split(/(?<=[a-zà-ü)*\d][.!?]) +(?=[*_"«A-ZÀ-Ü])/)) : lines.push(l));
+  const raw = [];
+  let glue = false, code = false;
+  String(window.__majFr(text || '')).split(/\r?\n/).forEach(l => {
+    if (/^\s*(?:```|~~~)/.test(l)) { code = !code; glue = false; return; }
+    if (code) return;
+    /* une ligne sans puce ni titre continue la précédente (texte coupé à 80 colonnes) */
+    if (glue && l.trim() && !/^\s*(?:[-*+•] |\d+[.)] |#|\||>|<)/.test(l)) raw[raw.length - 1] += ' ' + l.trim();
+    else raw.push(l);
+    glue = !!l.trim() && !/^\s*(?:#|\|)/.test(l);
+  });
+  raw.forEach(l => lines.push(...l.split(/(?<=[a-zà-ü)*\d][.!?]) +(?=[*_"«A-ZÀ-Ü])/)));
   lines.forEach(l0 => {
     const l = l0.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/[*_`]{1,3}/g, '').replace(/^\s*(?:[-+]|\d+[.)]|#+)\s+/, '').replace(/\b(?:mobile|companion|android|ios|phone|desktop) apps?\b/gi, ' ').replace(/\s+/g, ' ').trim();
-    if (!l || l.length > 400 || NOT.test(l)) return;
+    if (!l || l.length > 400 || FIX.test(l)) return;
+    const drop = DROP.test(l);
+    if (!drop && NOT.test(l)) return;
     const nouns = [];
     Object.keys(ROLE).forEach(r => { ROLE[r].lastIndex = 0; let m; while ((m = ROLE[r].exec(l))) nouns.push({ r: r, i: m.index, e: m.index + m[0].length }); });
-    const line = l.length > 160 ? l.slice(0, 157) + '…' : l, key = KEY.test(l);
+    const line = l.length > 160 ? l.slice(0, 157) + '…' : l, key = drop || KEY.test(l) || (ASK.test(l) && /\b(?:please|must|should|first|before|also|too|make sure|as well)\b|d.abord|avant|aussi/i.test(l));
     const vr = /(?:^|[^\w.])([vV]?(\d+(?:[.]\d+){1,3}(?:[-+][0-9A-Za-z.]+)?))(?![\w])/g;
     let m, hit = false;
     while (key && (m = vr.exec(l))) {
@@ -329,13 +349,15 @@ window.__majPairReqs = (text, to, name) => {
       const b = nouns.filter(z => z.e <= at && at - z.e <= 45).sort((x, y) => y.e - x.e)[0], a = nouns.filter(z => z.i >= end && z.i - end <= 25).sort((x, y) => x.i - y.i)[0];
       const who = b || a;
       if (who ? who.r !== to : !(nn.length >= 4 && !nouns.length && nrm(l).indexOf(nn) >= 0)) continue;
-      const op = /(?:<=|≤|<|\bup to|at most|au plus|maximum)\s*[vV]?$/i.test(bef) || /^\s*(?:or|and|ou|et) (?:older|lower|earlier|below|antérieure|moins)/i.test(aft) ? '<=' : /(?:\bexactly|\bexact version|\bonly with|\bstrictement|\bexactement|uniquement avec|(?<![<>])==?)\s*(?:version )?[vV]?$/i.test(bef) || (/\b(?:exactly|exactement|only works? with|works? only with)\b/i.test(l) && !/^\s*(?:\+|or|and|ou)/i.test(aft)) ? '=' : '>=';
+      const op = drop ? '>=' : /(?:<=|≤|<|\bup to|at most|au plus|maximum)\s*[vV]?$/i.test(bef) || /^\s*(?:or|and|ou|et) (?:older|lower|earlier|below|antérieure|moins)/i.test(aft) ? '<=' : /(?:\bexactly|\bexact version|\bonly with|\bstrictement|\bexactement|uniquement avec|(?<![<>])==?)\s*(?:version )?[vV]?$/i.test(bef) || (/\b(?:exactly|exactement|only works? with|works? only with)\b/i.test(l) && !/^\s*(?:\+|or|and|ou)/i.test(aft)) ? '=' : '>=';
       hit = true;
+      const under = UNDER.test(bef);
+      if (drop && !under) continue;
       const old = out.filter(z => z.op === op && z.ver)[0];
       if (!old) out.push({ op: op, ver: m[2], line: line });
       else if (op === '>=' && window.__majVc(m[2], old.ver) > 0) { old.ver = m[2]; old.line = line; }
     }
-    if (!hit && !/\d+[.]\d+/.test(l) && nouns.some(z => z.r === to) && BOTH.test(l) && UPD.test(l) && !out.some(z => !z.ver)) out.push({ op: '', ver: '', line: line });
+    if (!hit && !/\d+[.]\d+/.test(l) && nouns.some(z => z.r === to) && BOTH.test(l) && (ASK.test(l) || SAME.test(l)) && !out.some(z => !z.ver)) out.push({ op: '', ver: '', line: line });
   });
   return out.some(z => z.ver) ? out.filter(z => z.ver) : out;
 };

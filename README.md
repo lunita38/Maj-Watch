@@ -86,7 +86,7 @@ La ligne dépliée a deux parties :
 
 **Agrandir** ouvre la paire dans un popup, en deux colonnes sur grand écran.
 
-**Version de l'autre demandée.** Si le changelog de l'un demande une version de l'autre (« Requires add-on 0.6.6 or newer », « only works with… », « 0.6.6 or older ») ou de les mettre à jour ensemble, un encadré l'annonce : orange si installer les deux suffit, rouge si aucune version disponible ne convient, vert si c'est déjà rempli. La phrase du changelog est citée. La détection repose sur des phrases courantes (anglais et français) : une formulation inhabituelle peut passer inaperçue.
+**Version de l'autre demandée.** Si le changelog de l'un demande une version de l'autre (« Requires add-on 0.6.6 or newer », « Pairs with integration 0.6.7 », « add-on versions older than 2.3.0 are no longer supported ») ou de les mettre à jour ensemble, un encadré l'annonce : orange si installer les deux suffit, rouge si aucune version disponible ne convient, vert si c'est déjà rempli. La phrase du changelog est citée. La détection repose sur des phrases courantes, d'abord en anglais (la langue de la plupart des changelogs), puis en français, sans traduction préalable : une formulation inhabituelle peut passer inaperçue.
 
 Boutons du cadre « Pour les deux » :
 - **Installer les deux** : l'application d'abord, puis l'intégration (réglable avec `pair_order`). Cocher la ligne et « Mettre à jour (N) » installent aussi le compagnon.
