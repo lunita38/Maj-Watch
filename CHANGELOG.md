@@ -1,5 +1,18 @@
 # Journal des versions
 
+## Non publié
+
+### Nouveau
+- **Paires application + intégration dans les autres cartes** (même détection et mêmes liens manuels que la carte Mises à jour) :
+  - **Historique** : l'application et l'intégration installées à moins de 6 h d'écart tiennent sur une seule ligne, avec les deux versions. Dépliée, elle a un onglet par élément (deux colonnes dès 640 px), chacun avec ses points d'attention et son changelog. Option `pair_hours` (0 = ne pas regrouper).
+  - **Tâches** : les tâches des deux éléments sont réunies sous un seul titre, avec les deux versions et une étiquette « Application » ou « Intégration » par tâche.
+  - **Notes** : pastille « Liée », les deux versions et l'élément visé par la note.
+  - **Pré-versions** : pastille « Liée », version du compagnon, et encadré quand la pré-version demande une version de l'autre ou de les mettre à jour ensemble.
+
+### Modifié
+- **En-tête** et **Mises à jour** : une paire compte pour 1 dans les totaux et les filtres (« 4 à installer (dont 1 paire) »).
+- Pré-versions : les boutons Épingler, Note, Tâche et Lu prennent toute la largeur ; leurs libellés étaient coupés sur téléphone.
+
 ## 1.8.0
 
 ### Nouveau

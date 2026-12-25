@@ -671,6 +671,91 @@ R.bulk = (keys, on) => {
 };
 /* Liens application + intégration compagnon (manuels ; une valeur vide = délié volontairement) */
 const LK = window.__majLinks = mkKV('majlinks', 'l');
+/* ===== paires application + intégration compagnon, communes à toutes les cartes ===== */
+window.__majGrp = (hass, s) => {
+  const RG = hass.entities || {}, DV = hass.devices || {};
+  const id = s.entity_id, a = s.attributes || {}, r = RG[id] || {};
+  const pl = String(r.platform || '');
+  const dv = r.device_id ? DV[r.device_id] : null;
+  const md = dv && dv.model ? String(dv.model).toLowerCase() : '';
+  if (pl === 'hassio') return /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id) ? 'ha' : 'app';
+  if (pl === 'marketplace' || pl === 'hacs') {
+    if (md === 'integration') return 'mkint';
+    if (md === 'plugin' || md === 'theme' || md === 'lovelace' || md === 'dashboard') return 'dash';
+    if (!md && String(a.entity_picture || '').indexOf('/api/brands/') === 0) return 'mkint';
+    return md ? 'mkoth' : 'dash';
+  }
+  if (a.device_class === 'firmware') return 'fw';
+  return 'off';
+};
+window.__majRole = (hass, st) => { const g = window.__majGrp(hass, st); return g === 'app' ? 'app' : (g === 'dash' ? 'dash' : 'int'); };
+window.__majRoles = { app: ['Application', 'mdi:package-variant-closed', 'hsl(188, 70%, 42%)', 'l’application'], int: ['Intégration', 'mdi:puzzle-outline', 'hsl(280, 60%, 58%)', 'l’intégration'], dash: ['Carte', 'mdi:view-dashboard-outline', 'hsl(262, 70%, 58%)', 'la carte'] };
+/* détection par nom ou dépôt GitHub, puis liens manuels. Renvoie { COMP: id -> l'autre, PRIM: id -> élément principal } */
+window.__majPairs = (hass, auto) => {
+  const normN = x => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[(][^)]*[)]/g, ' ').replace(/\b(mise a jour|update|add-?on|addon|app|application|integration|home assistant|hacs)\b/g, ' ').replace(/[^a-z0-9]/g, '');
+  const repoN = st => { const m = String((st.attributes || {}).release_url || '').match(/github[.]com[/][^/]+[/]([^/#?]+)/); return m ? normN(m[1].replace(/^(hassio-)?(addon|app|ha)-/i, '').replace(/[-_]/g, ' ')) : ''; };
+  const COMP = {}, PRIM = {};
+  if (!hass || !hass.states) return { COMP: COMP, PRIM: PRIM };
+  if (auto === undefined) auto = window.__majCfgGet('maj-updates-card').auto_pairs !== false;
+  window.__majLinks.load();
+  const allU = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]), grpOf = x => window.__majGrp(hass, x);
+  const lnk = (window.__majLinks && window.__majLinks.s) || {};
+  const unl = x => { const o = COMP[x]; if (o) { delete COMP[o]; delete PRIM[o]; } delete COMP[x]; delete PRIM[x]; };
+  const link = (a, b) => { COMP[a] = b; COMP[b] = a; PRIM[a] = a; PRIM[b] = a; };
+  if (auto) {
+    const apps = allU.filter(x => grpOf(x) === 'app'), ints = allU.filter(x => { const g = grpOf(x); return g !== 'app' && g !== 'ha' && g !== 'fw'; });
+    const cand = {}, inv = {};
+    apps.forEach(A => {
+      const ka = normN((A.attributes || {}).title || (A.attributes || {}).friendly_name);
+      if (ka.length < 4) return;
+      cand[A.entity_id] = ints.filter(I => { const ki = normN((I.attributes || {}).title || (I.attributes || {}).friendly_name), kr = repoN(I); return ki === ka || kr === ka || (Math.min(ki.length, ka.length) >= 8 && (ki.indexOf(ka) === 0 || ka.indexOf(ki) === 0)); }).map(I => I.entity_id);
+      cand[A.entity_id].forEach(i => { (inv[i] = inv[i] || []).push(A.entity_id); });
+    });
+    Object.keys(cand).forEach(a => { if (cand[a].length === 1 && inv[cand[a][0]].length === 1) link(a, cand[a][0]); });
+  }
+  Object.keys(lnk).forEach(a => {
+    const b = lnk[a];
+    if (!hass.states[a]) return;
+    unl(a);
+    if (b && hass.states[b]) { unl(b); link(a, b); }
+  });
+  return { COMP: COMP, PRIM: PRIM };
+};
+/* une paire compte pour un seul élément */
+window.__majPairUniq = (P, ids) => { const u = {}; ids.forEach(id => { u[P.PRIM[id] || id] = 1; }); return Object.keys(u).length; };
+/* les deux éléments d'une paire, l'application d'abord */
+window.__majPairOrd = (hass, P, id) => {
+  const s = hass.states[id], c = hass.states[P.COMP[id]];
+  if (!s || !c) return null;
+  const a = window.__majRole(hass, s) === 'app', b = window.__majRole(hass, c) === 'app';
+  return b && !a ? [c, s] : (a || P.PRIM[id] === id ? [s, c] : [c, s]);
+};
+const pMx = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
+window.__majPairPill = () => '<span style="display:inline-flex;flex:none;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + pMx('hsl(188, 70%, 42%)') + ';background:color-mix(in srgb, hsl(188, 70%, 42%) 16%, transparent)">' + mIc('mdi:link-variant', 11) + 'Liée</span>';
+/* une ligne « Application 1.0 → 1.1 » ; html = partie droite */
+window.__majRoleLine = (role, html) => { const R = window.__majRoles[role]; return '<div style="display:flex;align-items:flex-start;gap:5px;font-size:11.5px;line-height:1.45;color:var(--secondary-text-color)"><span style="flex:none;display:flex;margin-top:1px;color:' + pMx(R[2]) + '">' + mIc(R[1], 14) + '</span><span style="flex:none;width:68px">' + R[0] + '</span><span style="min-width:0;overflow-wrap:anywhere">' + html + '</span></div>'; };
+/* versions actuelles des deux éléments d'une paire (vide si l'élément n'a pas de compagnon) */
+window.__majPairLines = (hass, P, id) => {
+  const two = window.__majPairOrd(hass, P, id), E = window.__majE;
+  return !two ? '' : two.map(x => { const a = x.attributes || {}; return window.__majRoleLine(window.__majRole(hass, x), E(a.installed_version || '?') + (x.state === 'on' ? ' → <b style="color:' + pMx('hsl(38, 95%, 50%)') + '">' + E(a.latest_version || '?') + '</b>' : (a.skipped_version ? (window.__majLinks.s['wait:' + x.entity_id] ? ' · en attente de l’autre' : ' · ' + E(a.skipped_version) + ' ignorée') : ' · à jour'))); }).join('');
+};
+/* une version demandée (r, voir __majPairReqs) comparée à ce que l'autre a : t = { inst, lat, both: une mise à jour l'attend } */
+window.__majNeed = (r, rf, rt, t) => {
+  const okv = ver => { const k = window.__majVc(ver, r.ver); return k === null ? null : (r.op === '=' ? k === 0 : (r.op === '<=' ? k <= 0 : k >= 0)); };
+  const now = r.ver ? okv(t.inst) : !t.both, next = r.ver ? okv(t.lat) : true, both = t.both;
+  const st = now === null ? 'unk' : (now ? 'ok' : (both && next ? 'soon' : 'ko'));
+  const a = window.__majRoles[rf][3], b = window.__majRoles[rt][3], op = { '>=': ' ≥ ', '<=': ' ≤ ', '=': ' exactement en ' }[r.op];
+  return { st: st, line: r.line, label: r.ver ? (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande ' + b + op + r.ver : (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande de mettre aussi à jour ' + b,
+    sub: st === 'ok' ? (both && next === false ? 'Déjà rempli (tu as ' + t.inst + '), mais la ' + t.lat + ' ne conviendrait plus : n’installe pas les deux.' : (r.ver ? 'Déjà rempli : tu as ' + t.inst + '.' : 'L’autre est déjà à jour.')) : st === 'soon' ? (r.ver ? 'Tu as ' + t.inst + ' : rempli avec la ' + t.lat + ', donc installe les deux.' : 'Installe les deux.') : st === 'unk' ? 'À vérifier : version installée illisible.' : 'Tu as ' + t.inst + (both ? ' et la ' + t.lat + ' disponible ne convient pas.' : ' et aucune mise à jour ne convient pour l’instant : mieux vaut attendre.'), warn: st === 'ok' && both && next === false };
+};
+/* entité d'une clé « upd:<entité> » ou « repo:<dépôt> » */
+window.__majKeyEnt = (hass, k) => {
+  if (!hass) return null;
+  if (k.indexOf('upd:') === 0) return hass.states[k.slice(4)] ? k.slice(4) : null;
+  const full = 'github.com/' + k.slice(5).toLowerCase();
+  return Object.keys(hass.states).filter(id => { const u = id.indexOf('update.') === 0 ? String((hass.states[id].attributes || {}).release_url || '').toLowerCase() : '', i = u.indexOf(full); return i >= 0 && !/[\w.-]/.test(u.charAt(i + full.length)) && window.__majGrp(hass, hass.states[id]) !== 'app'; })[0] || null;
+};
+window.__majPairCss = (() => { const C = 'hsl(188, 70%, 42%)', mx = pMx; return `.majp{container-type:inline-size}.majp-both{margin-top:4px;padding:8px 10px 10px;border-radius:10px;border:1.5px solid ${C};background:color-mix(in srgb, ${C} 9%, transparent)}.majp-h{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${mx(C)}}.majp-x{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:4px 2px;font-size:11.5px;letter-spacing:0;text-transform:none;cursor:pointer;touch-action:manipulation;user-select:none}.majp-g{display:grid;grid-template-columns:1fr 1fr;gap:6px}.majp-b{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;box-sizing:border-box;padding:4px 6px;border-radius:7px;border:1.5px solid ${C};font-size:12px;line-height:1.2;font-weight:800;text-align:center;cursor:pointer;touch-action:manipulation;user-select:none;color:${mx(C)};background:var(--card-background-color)}.majp-b.f{grid-column:1/-1;min-height:42px;font-size:13px;color:#fff;background:hsl(188, 75%, 32%);border-color:hsl(188, 75%, 32%)}.majp-need{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--nc);background:color-mix(in srgb, var(--nc) 16%, var(--card-background-color));color:var(--primary-text-color)}.majp-tabs{display:flex;gap:4px;margin:10px 0 8px;padding:4px;border-radius:12px;background:color-mix(in srgb, var(--primary-text-color) 9%, transparent)}.majp-t{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;border-radius:9px;font-size:12.5px;font-weight:800;color:var(--secondary-text-color);cursor:pointer;touch-action:manipulation;user-select:none}.majp-t[data-on="1"]{color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color));background:var(--card-background-color);box-shadow:0 1px 3px rgba(0,0,0,.25)}.majp-p{min-width:0;box-sizing:border-box;padding:8px 10px 10px;border-radius:10px;border-top:3px solid var(--rc);background:color-mix(in srgb, var(--primary-text-color) 4%, transparent)}.majp-p[data-on="0"]{display:none}.majp-ph{display:none;align-items:center;gap:6px;margin-bottom:6px;font-size:13.5px;font-weight:800;color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color))}@container (min-width:640px){.majp-tabs{display:none}.majp-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin-top:10px}.majp-p[data-on="0"]{display:block}.majp-ph{display:flex}.majp-g{display:flex;flex-wrap:wrap}.majp-b{padding:4px 14px}.majp-row .majp-x{display:none}}`; })();
 window.__majLinkPick = el => {
   const a0 = el.getAttribute('data-a'), b0 = el.value, ha = document.querySelector('home-assistant'), E = (ha && ha.hass && ha.hass.entities) || {};
   if (!a0 || !b0) return;
@@ -888,19 +973,22 @@ class MajHeaderCard extends HTMLElement {
     const num = x => { const m = String(x == null ? '' : x).trim().match(/^v?(\d+(?:[.]\d+)*)/i); return m ? m[1].split('.').map(Number) : null; };
     const sch = h.states['sensor.scheduled_installs_update_manager'];
     const sc = {}; if (sch && sch.attributes && Array.isArray(sch.attributes.entities)) sch.attributes.entities.forEach(i => { if (i && i.entity_id) sc[i.entity_id] = 1; });
+    /* une paire application + intégration compte pour 1 */
+    const P = window.__majPairs(h), K = { n: {}, maj: {}, pre: {}, sec: {}, auto: {} };
     Object.keys(h.states).forEach(id => {
       if (id.indexOf('update.') !== 0) return;
-      const s = h.states[id], a = s.attributes || {};
+      const s = h.states[id], a = s.attributes || {}, pk = P.PRIM[id] || id;
       if (s.state !== 'on' && !a.in_progress) return;
-      S.n++;
+      K.n[pk] = 1;
       const p = num(a.installed_version), q = num(a.latest_version);
-      if (p && q && (q[0] || 0) !== (p[0] || 0)) S.maj++;
+      if (p && q && (q[0] || 0) !== (p[0] || 0)) K.maj[pk] = 1;
       const lv = String(a.latest_version == null ? '' : a.latest_version);
-      if (PRE.test(lv) || (FL[id] && FL[id] === lv)) S.pre++;
+      if (PRE.test(lv) || (FL[id] && FL[id] === lv)) K.pre[pk] = 1;
       const an = ANA[id + '|' + a.latest_version + '|' + a.installed_version];
-      if (an && (an.sec || an.hot)) S.sec++;
-      if (sc[id]) S.auto++;
+      if (an && (an.sec || an.hot)) K.sec[pk] = 1;
+      if (sc[id]) K.auto[pk] = 1;
     });
+    Object.keys(K).forEach(k => { S[k] = Object.keys(K[k]).length; });
     return S;
   }
   _render() {
@@ -1043,7 +1131,7 @@ class MajUpdatesCard extends HTMLElement {
   }
   connectedCallback() { if (this._hass && !this._root) this._render(); }
   _render() {
-    window.__majPins.subs.add(this); window.__majPins.load(); window.__majRead.load(); window.__majTasks.load();
+    window.__majPins.subs.add(this); window.__majPins.load(); window.__majRead.load(); window.__majTasks.load(); window.__majCfgSet('maj-updates-card', this._c);
     if (!this._root) { this._root = this.attachShadow({ mode: 'open' }); }
     let html = '';
     try { html = build(this._c || {}, this._hass); } catch (e) { html = '<div style="color:var(--error-color);padding:8px">Erreur : ' + String(e && e.message || e) + '</div>'; }
@@ -1409,6 +1497,7 @@ const build = (variables, hass) => {
     const fin = () => { REP.t = Date.now(); REP.p = false; deep(document, '[data-rep]', []).forEach(x => { x.innerHTML = repBlock(x.getAttribute('data-rep')); }); };
     try { hass.callWS({ type: 'repairs/list_issues' }).then(r => { REP.d = (r && r.issues) || []; fin(); }).catch(() => { REP.d = REP.d || []; fin(); }); } catch (x) { REP.p = false; REP.t = Date.now(); }
   };
+  const { COMP, PRIM } = window.__majPairs(hass, v.auto_pairs !== false);
   const list = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]).filter(s => s.state === 'on' || (s.attributes && s.attributes.in_progress)).sort((a, b) => ((b.attributes.in_progress ? 1 : 0) - (a.attributes.in_progress ? 1 : 0)) || String(a.attributes.friendly_name || a.entity_id).localeCompare(String(b.attributes.friendly_name || b.entity_id)));
   const PRE_RX = /^v?\d+(?:[.]\d+)+[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
   const isPre = s => { const a = (s && s.attributes) || {}, v = String(a.latest_version == null ? '' : a.latest_version); return PRE_RX.test(v) || ((window.__majPreFlag || {})[s.entity_id] === v && v !== ''); };
@@ -1455,11 +1544,13 @@ const build = (variables, hass) => {
     return 'unk';
   };
   const cc = { maj: 0, min: 0, pat: 0, unk: 0 };
-  list.forEach(s => { cc[vkind(s)]++; });
+  /* une paire compte pour 1, avec le changement le plus important des deux */
+  { const by = {}, W = { maj: 3, min: 2, pat: 1, unk: 0 }; list.forEach(s => { const k = PRIM[s.entity_id] || s.entity_id, x = vkind(s); if (by[k] === undefined || W[x] > W[by[k]]) by[k] = x; }); Object.keys(by).forEach(k => { cc[by[k]]++; }); }
   const cnt = [cc.maj ? cc.maj + ' majeur' + (cc.maj > 1 ? 's' : '') : '', cc.min ? cc.min + ' mineur' + (cc.min > 1 ? 's' : '') : '', cc.pat ? cc.pat + ' patch' + (cc.pat > 1 ? 's' : '') : ''].filter(x => x).join(' · ');
-  const n = list.length;
+  const uniq = arr => window.__majPairUniq({ PRIM: PRIM }, arr.map(x => x.entity_id));
+  const n = uniq(list), nPair = list.length - n;
   const c0 = n ? AMB : GRN;
-  const head = `<div style="display:flex;align-items:center;gap:10px">${circ(c0, n ? 'mdi:package-up' : 'mdi:check-circle-outline', 34)}<div style="min-width:0;flex:1">${title(v.title || 'Mises à jour', esc(n ? n + ' à installer' + (cnt ? ' : ' + cnt : '') : 'Tout est à jour'))}</div>${n ? `<span style="font-size:22px;font-weight:800;color:${mixC(c0)}">${n}</span>` : ''}</div>`;
+  const head = `<div style="display:flex;align-items:center;gap:10px">${circ(c0, n ? 'mdi:package-up' : 'mdi:check-circle-outline', 34)}<div style="min-width:0;flex:1">${title(v.title || 'Mises à jour', esc(n ? n + ' à installer' + (nPair ? ' (dont ' + nPair + ' paire' + (nPair > 1 ? 's' : '') + ')' : '') + (cnt ? ' : ' + cnt : '') : 'Tout est à jour'))}</div>${n ? `<span style="font-size:22px;font-weight:800;color:${mixC(c0)}">${n}</span>` : ''}</div>`;
   const kv = (k, val) => ok(val) ? `<div style="display:flex;gap:8px;font-size:11.5px;padding:1px 0"><span style="color:var(--secondary-text-color);min-width:92px">${esc(k)}</span><span style="color:var(--primary-text-color);font-weight:600;min-width:0;word-break:break-word">${esc(val)}</span></div>` : '';
   const btn = (act, id, txt, icn, c, extra) => `<span data-maj="${act}" data-mid="${id}" ${extra || ''} style="cursor:pointer;user-select:none;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:${mixC(c)};background:color-mix(in srgb, ${c} 14%, transparent);border:1px solid color-mix(in srgb, ${c} 30%, transparent)">${ic(icn, 14)}${esc(txt)}</span>`;
   const risksOf = s => {
@@ -1477,8 +1568,8 @@ const build = (variables, hass) => {
   const pill = (t, c, i2, tip) => '<span title="' + esc(tip || '') + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 16%, transparent)">' + ic(i2, 11) + esc(t) + '</span>';
   const ban = (c, i2, t, wrap) => '<div style="display:flex;align-items:' + (wrap ? 'flex-start' : 'center') + ';gap:6px;margin-top:4px;padding:1px 8px 1px 6px;border-radius:6px;border-left:3px solid ' + c + ';font-size:11px;font-weight:800;line-height:18px;' + (wrap ? '' : 'white-space:nowrap;') + 'overflow:hidden;color:' + mixC(c) + ';background:color-mix(in srgb, ' + c + ' 14%, transparent)"><span style="flex:none;margin-top:' + (wrap ? '2' : '0') + 'px">' + ic(i2, 13) + '</span><span style="min-width:0;' + (wrap ? 'word-break:break-word' : 'overflow:hidden;text-overflow:ellipsis') + '">' + esc(t) + '</span></div>';
   const sNm = st => String((st.attributes || {}).friendly_name || st.entity_id).replace(/ (Mise à jour|Update)$/i, '');
-  const roleK = st => { const g = grpOf(st); return g === 'app' ? 'app' : (g === 'dash' ? 'dash' : 'int'); };
-  const ROLES = { app: ['Application', 'mdi:package-variant-closed', TEAL, 'l’application'], int: ['Intégration', 'mdi:puzzle-outline', PUR, 'l’intégration'], dash: ['Carte', 'mdi:view-dashboard-outline', 'hsl(262, 70%, 58%)', 'la carte'] };
+  const roleK = st => window.__majRole(hass, st);
+  const ROLES = window.__majRoles;
   const roleOf = st => ROLES[roleK(st)][0];
   const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
   /* ce que chaque élément d'une paire demande à l'autre, d'après son changelog */
@@ -1489,14 +1580,7 @@ const build = (variables, hass) => {
       const n0 = NOTES[from.entity_id + '|' + (from.attributes || {}).latest_version], t = to.attributes || {};
       if (!(from.state === 'on' || waiting(from.entity_id)) || !n0 || n0.loading || n0.err) return [];
       if (n0.pq === undefined) n0.pq = window.__majPairReqs(n0.text || '', roleK(to), sNm(to));
-      return n0.pq.map(r => {
-        const okv = ver => { const k = window.__majVc(ver, r.ver); return k === null ? null : (r.op === '=' ? k === 0 : (r.op === '<=' ? k <= 0 : k >= 0)); };
-        const now = r.ver ? okv(t.installed_version) : to.state !== 'on' && !waiting(to.entity_id), next = r.ver ? okv(t.latest_version) : true, both = to.state === 'on' || waiting(to.entity_id);
-        const st = now === null ? 'unk' : (now ? 'ok' : (both && next ? 'soon' : 'ko'));
-        const a = ROLES[roleK(from)][3], b = ROLES[roleK(to)][3], op = { '>=': ' ≥ ', '<=': ' ≤ ', '=': ' exactement en ' }[r.op];
-        return { st: st, line: r.line, label: r.ver ? cap(a) + ' demande ' + b + op + r.ver : cap(a) + ' demande de mettre aussi à jour ' + b,
-          sub: st === 'ok' ? (both && next === false ? 'Déjà rempli (tu as ' + t.installed_version + '), mais la ' + t.latest_version + ' ne conviendrait plus : n’installe pas les deux.' : (r.ver ? 'Déjà rempli : tu as ' + t.installed_version + '.' : 'L’autre est déjà à jour.')) : st === 'soon' ? (r.ver ? 'Tu as ' + t.installed_version + ' : rempli avec la ' + t.latest_version + ', donc installe les deux.' : 'Installe les deux.') : st === 'unk' ? 'À vérifier : version installée illisible.' : 'Tu as ' + t.installed_version + (both ? ' et la ' + t.latest_version + ' disponible ne convient pas.' : ' et aucune mise à jour ne convient pour l’instant : mieux vaut attendre.'), warn: st === 'ok' && both && next === false };
-      });
+      return n0.pq.map(r => window.__majNeed(r, roleK(from), roleK(to), { inst: t.installed_version, lat: t.latest_version, both: to.state === 'on' || waiting(to.entity_id) }));
     };
     return one(s, c).concat(one(c, s));
   };
@@ -1542,8 +1626,8 @@ const build = (variables, hass) => {
     return { top: bar + rkChips + infos + prqBlk, end: notesBlk + acts };
   };
   /* paire : boutons communs, puis un onglet par élément (deux colonnes dès que la place le permet) */
-  const PCSS = `.majp{container-type:inline-size}.majp-both{margin-top:4px;padding:8px 10px 10px;border-radius:10px;border:1.5px solid ${TEAL};background:color-mix(in srgb, ${TEAL} 9%, transparent)}.majp-h{display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:${mixC(TEAL)}}.majp-x{margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:4px 2px;font-size:11.5px;letter-spacing:0;text-transform:none;cursor:pointer;touch-action:manipulation;user-select:none}.majp-g{display:grid;grid-template-columns:1fr 1fr;gap:6px}.majp-b{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;box-sizing:border-box;padding:4px 6px;border-radius:7px;border:1.5px solid ${TEAL};font-size:12px;line-height:1.2;font-weight:800;text-align:center;cursor:pointer;touch-action:manipulation;user-select:none;color:${mixC(TEAL)};background:var(--card-background-color)}.majp-b.f{grid-column:1/-1;min-height:42px;font-size:13px;color:#fff;background:hsl(188, 75%, 32%);border-color:hsl(188, 75%, 32%)}.majp-need{display:flex;align-items:flex-start;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:8px;border:1.5px solid var(--nc);background:color-mix(in srgb, var(--nc) 16%, var(--card-background-color));color:var(--primary-text-color)}.majp-tabs{display:flex;gap:4px;margin:10px 0 8px;padding:4px;border-radius:12px;background:color-mix(in srgb, var(--primary-text-color) 9%, transparent)}.majp-t{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:5px;min-height:38px;border-radius:9px;font-size:12.5px;font-weight:800;color:var(--secondary-text-color);cursor:pointer;touch-action:manipulation;user-select:none}.majp-t[data-on="1"]{color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color));background:var(--card-background-color);box-shadow:0 1px 3px rgba(0,0,0,.25)}.majp-p{min-width:0;box-sizing:border-box;padding:8px 10px 10px;border-radius:10px;border-top:3px solid var(--rc);background:color-mix(in srgb, var(--primary-text-color) 4%, transparent)}.majp-p[data-on="0"]{display:none}.majp-ph{display:none;align-items:center;gap:6px;margin-bottom:6px;font-size:13.5px;font-weight:800;color:color-mix(in srgb, var(--rc) 85%, var(--primary-text-color))}@container (min-width:640px){.majp-tabs{display:none}.majp-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin-top:10px}.majp-p[data-on="0"]{display:block}.majp-ph{display:flex}.majp-g{display:flex;flex-wrap:wrap}.majp-b{padding:4px 14px}.majp-row .majp-x{display:none}}`;
-  const pairOrd = s => { const c = hass.states[COMP[s.entity_id]]; return roleK(c) === 'app' && roleK(s) !== 'app' ? [c, s] : (roleK(s) === 'app' || PRIM[s.entity_id] === s.entity_id ? [s, c] : [c, s]); };
+  const PCSS = window.__majPairCss;
+  const pairOrd = s => window.__majPairOrd(hass, { COMP: COMP, PRIM: PRIM }, s.entity_id);
   const pairHtml = (s, big) => {
     const id = s.entity_id, c = hass.states[COMP[id]], two = pairOrd(s), pend = x => x.state === 'on' || waiting(x.entity_id), key = 'pt:' + PRIM[id];
     const wt = [s, c].filter(x => waiting(x.entity_id))[0], bothOn = [s, c].every(x => okInst(x) || (waiting(x.entity_id) && canInst(x))), anyOn = pend(s) || pend(c), solo = [s, c].filter(x => x.state === 'on'), one = solo.length === 1 && !wt;
@@ -1632,48 +1716,8 @@ const build = (variables, hass) => {
     ['fw', 'Firmware des appareils', 'spook:chip-arrow-up', GRY],
     ['mkoth', 'Autres du marketplace', 'mdi:package-variant', AMB]
   ];
-  const grpOf = s => {
-    const id = s.entity_id, a = s.attributes || {}, r = RG[id] || {};
-    const pl = String(r.platform || '');
-    const dv = r.device_id ? DV[r.device_id] : null;
-    const md = dv && dv.model ? String(dv.model).toLowerCase() : '';
-    if (pl === 'hassio') return /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id) ? 'ha' : 'app';
-    if (pl === 'marketplace' || pl === 'hacs') {
-      if (md === 'integration') return 'mkint';
-      if (md === 'plugin' || md === 'theme' || md === 'lovelace' || md === 'dashboard') return 'dash';
-      if (!md && String(a.entity_picture || '').indexOf('/api/brands/') === 0) return 'mkint';
-      return md ? 'mkoth' : 'dash';
-    }
-    if (a.device_class === 'firmware') return 'fw';
-    return 'off';
-  };
-  /* paires application + intégration compagnon : détection par nom ou dépôt GitHub, puis liens manuels */
-  const normN = x => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[(][^)]*[)]/g, ' ').replace(/\b(mise a jour|update|add-?on|addon|app|application|integration|home assistant|hacs)\b/g, ' ').replace(/[^a-z0-9]/g, '');
-  const repoN = st => { const m = String((st.attributes || {}).release_url || '').match(/github[.]com[/][^/]+[/]([^/#?]+)/); return m ? normN(m[1].replace(/^(hassio-)?(addon|app|ha)-/i, '').replace(/[-_]/g, ' ')) : ''; };
+  const grpOf = s => window.__majGrp(hass, s);
   const allU = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]);
-  const COMP = {}, PRIM = {};
-  {
-    const lnk = (window.__majLinks && window.__majLinks.s) || {};
-    const unl = x => { const o = COMP[x]; if (o) { delete COMP[o]; delete PRIM[o]; } delete COMP[x]; delete PRIM[x]; };
-    const link = (a, b) => { COMP[a] = b; COMP[b] = a; PRIM[a] = a; PRIM[b] = a; };
-    if (v.auto_pairs !== false) {
-      const apps = allU.filter(x => grpOf(x) === 'app'), ints = allU.filter(x => { const g = grpOf(x); return g !== 'app' && g !== 'ha' && g !== 'fw'; });
-      const cand = {}, inv = {};
-      apps.forEach(A => {
-        const ka = normN((A.attributes || {}).title || (A.attributes || {}).friendly_name);
-        if (ka.length < 4) return;
-        cand[A.entity_id] = ints.filter(I => { const ki = normN((I.attributes || {}).title || (I.attributes || {}).friendly_name), kr = repoN(I); return ki === ka || kr === ka || (Math.min(ki.length, ka.length) >= 8 && (ki.indexOf(ka) === 0 || ka.indexOf(ki) === 0)); }).map(I => I.entity_id);
-        cand[A.entity_id].forEach(i => { (inv[i] = inv[i] || []).push(A.entity_id); });
-      });
-      Object.keys(cand).forEach(a => { if (cand[a].length === 1 && inv[cand[a][0]].length === 1) link(a, cand[a][0]); });
-    }
-    Object.keys(lnk).forEach(a => {
-      const b = lnk[a];
-      if (!hass.states[a]) return;
-      unl(a);
-      if (b && hass.states[b]) { unl(b); link(a, b); }
-    });
-  }
   const FLT = window.__majF || 'all', SRT = window.__majS || 'grp';
   const inProg = s => ((s.attributes || {}).in_progress ? 1 : 0);
   const nmOf = s => String((s.attributes || {}).friendly_name || s.entity_id);
@@ -1695,7 +1739,7 @@ const build = (variables, hass) => {
   };
   const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['unread', 'Non lues'], ['read', 'Lues'], ['maj', 'Majeures'], ['brk', 'Ruptures'], ['prq', 'Prérequis'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
   const fc = {};
-  FL.forEach(f => { fc[f[0]] = list.filter(PRED[f[0]]).length; });
+  FL.forEach(f => { fc[f[0]] = uniq(list.filter(PRED[f[0]])); });
   const flt = PRED[FLT] ? FLT : 'all';
   let listF = list.filter(PRED[flt]);
   if (SRT === 'sev') listF = listF.slice().sort((x, y) => (inProg(y) - inProg(x)) || (sevOf(y) - sevOf(x)) || nmOf(x).localeCompare(nmOf(y)));
@@ -1976,6 +2020,23 @@ class MajPreCard extends HTMLElement {
     out.sort((x, y) => y.at - x.at);
     return out;
   }
+  /* ce que les pré-versions d'un élément demandent à son compagnon */
+  _needs(it, P) {
+    const h = this._hass, c = h.states[P.COMP[it.id]], n = this._st.notes[it.full];
+    if (!c || !n || !n.m) return [];
+    const rt = window.__majRole(h, c), a = c.attributes || {}, other = this._items().filter(x => x.id === c.entity_id)[0];
+    const tx = it.pres.map(p => n.m[p.tag] || '').join('\n\n');
+    const nm = String(a.friendly_name || c.entity_id).replace(/ (Mise à jour|Update)$/i, '');
+    return window.__majPairReqs(tx, rt, nm).map(r => {
+      const q = window.__majNeed(r, window.__majRole(h, h.states[it.id]), rt, { inst: a.installed_version, lat: a.latest_version, both: c.state === 'on' });
+      const b = window.__majRoles[rt][3], byPre = r.ver && q.st === 'ko' && other && window.__majNeed(r, 'int', rt, { inst: other.tag, lat: other.tag, both: false }).st === 'ok';
+      if (byPre) { q.st = 'soon'; q.sub = 'Tu as ' + a.installed_version + ' : il faudrait aussi sa pré-version ' + other.tag + '.'; }
+      else if (q.st === 'soon') q.sub = r.ver ? 'Tu as ' + a.installed_version + ' : mets d’abord à jour ' + b + ' en ' + a.latest_version + '.' : 'Mets aussi à jour ' + b + '.';
+      else if (q.st === 'ko') q.sub = 'Tu as ' + a.installed_version + ' et aucune version disponible ne convient : mieux vaut ne pas installer cette pré-version.';
+      else if (q.st === 'ok' && !r.ver) q.sub = 'Aucune mise à jour stable de l’autre n’est disponible : vérifie son dépôt.';
+      return q;
+    });
+  }
   async _prefetch() {
     if (this._pf) return;
     this._pf = true;
@@ -2000,6 +2061,7 @@ class MajPreCard extends HTMLElement {
     this._nl[it.full] = false;
     const el = this._root && this._root.querySelector('[data-notes="' + it.id + '"]');
     if (el) el.innerHTML = this._notesHtml(it);
+    if (window.__majPairs(this._hass).COMP[it.id]) { clearTimeout(this._nrT); this._nrT = setTimeout(() => this._render(), 400); }
   }
   _clean(md) {
     const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé']];
@@ -2079,19 +2141,29 @@ class MajPreCard extends HTMLElement {
     if (items.length) body += window.__majReadAllBar(null, 'pre', items.map(it => 'pre:' + it.full + '@' + it.tag), this._c);
     if (!items.length && n) body += '<div style="margin-top:8px;font-size:12px;color:var(--secondary-text-color)">Aucune pré-version ne correspond à ce filtre.</div>';
     let lastG = null;
+    const PP = window.__majPairs(this._hass);
+    /* deux éléments liés se suivent (sauf quand la liste est classée par groupes) */
+    if (this._s !== 'cat' && this._s !== 'typ') items.slice().forEach(x => { const a = items.indexOf(x), b = items.findIndex(y => y.id === PP.COMP[x.id]); if (b > a + 1) items.splice(a + 1, 0, items.splice(b, 1)[0]); });
     items.forEach((it, i) => {
+      const lk = PP.COMP[it.id], joined = lk && i > 0 && items[i - 1].id === lk, needs = lk ? this._needs(it, PP) : [];
+      const NCL = { ok: [PU_GRN, 'mdi:check-circle'], soon: [PU_AMB, 'mdi:link-variant'], ko: [PU_RED, 'mdi:alert-circle'], unk: [PU_AMB, 'mdi:help-circle'] };
+      const needH = needs.map(q => '<div class="majp-need" style="--nc:' + NCL[q.st][0] + ';margin:6px 0 0"><span style="display:flex;margin-top:1px;color:' + mx(NCL[q.st][0]) + '">' + ic(NCL[q.st][1], 18) + '</span><div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:800;overflow-wrap:anywhere">' + e(q.label) + '</div><div style="font-size:11.5px;font-weight:600">' + e(q.sub.replace(/ :/g, '\u00a0:')) + '</div><div style="margin-top:2px;font-size:10.5px;color:var(--secondary-text-color);overflow-wrap:anywhere">« ' + e(q.line) + ' »</div></div></div>').join('');
+      const cSt = lk ? this._hass.states[lk] : null, cA = cSt ? cSt.attributes || {} : {}, cPre = lk ? items.filter(x => x.id === lk)[0] : null;
+      const lkH = !lk ? '' : '<div style="margin-top:3px">' + window.__majRoleLine(window.__majRole(this._hass, this._hass.states[it.id]), e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b>') + window.__majRoleLine(window.__majRole(this._hass, cSt), e(cA.installed_version || '?') + (cPre ? ' → <b style="color:' + mx(PU_PUR) + '">' + e(cPre.tag) + '</b>' : (cSt.state === 'on' ? ' → ' + e(cA.latest_version || '?') : ' · à jour'))) + '</div>';
       const kd = KC[puKind(it.inst, it.tag)], kc = kd[1], op = !!this._open[it.id];
       const gk = this._s === 'cat' ? puKind(it.inst, it.tag) : (this._s === 'typ' ? puType(it.tag) : null);
       if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
       const canInst = (it.feat & 2) && !it.prog;
       const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
       const rk0 = 'pre:' + it.full + '@' + it.tag;
-      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + window.__majActs({ pin: 'repo:' + it.full, note: 'repo:' + it.full, task: 'repo:' + it.full, ver: it.tag, name: it.name, read: rk0 }) + window.__majNoteHtml('repo:' + it.full) + window.__majTaskHtml('repo:' + it.full) + '</div>';
-      body += '<div style="' + (i ? 'border-top:1px solid var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + window.__majReadRow(window.__majRead.has(rk0)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
+      const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
+      /* sur toute la largeur, pour que rien ne soit coupé sur téléphone */
+      const below = '<div style="padding:0 0 8px">' + needH + window.__majActs({ pin: 'repo:' + it.full, note: 'repo:' + it.full, task: 'repo:' + it.full, ver: it.tag, name: it.name, read: rk0 }) + window.__majNoteHtml('repo:' + it.full) + window.__majTaskHtml('repo:' + it.full) + '</div>';
+      body += '<div style="' + (i ? 'border-top:1px ' + (joined ? 'dashed' : 'solid') + ' var(--divider-color);' : 'margin-top:8px;') + 'border-left:3px solid ' + (puOld(it) ? PU_AMB : PU_PUR) + ';padding-left:8px;' + (puOld(it) ? 'background:color-mix(in srgb, ' + PU_AMB + ' 8%, transparent);' : '') + window.__majPinRow(window.__majPins.has('repo:' + it.full)) + window.__majReadRow(window.__majRead.has(rk0)) + 'margin-top:' + (i ? '1px' : '8px') + '">'
         + '<div data-act="tog" data-k="' + e(it.id) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + circ(PU_PUR, 'mdi:flask-outline', 28)
-        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>' + pills + '</div>'
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.name) + '</div>' + (lk ? '<div style="margin-top:2px">' + window.__majPairPill() + '</div>' + lkH : '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(it.inst) + ' → <b style="color:' + mx(PU_PUR) + '">' + e(it.tag) + '</b></div>') + pills + '</div>'
         + '<span style="flex:none;padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mx(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span>'
-        + '<span class="pu-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
+        + '<span class="pu-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>' + below
         + '<div data-body="' + e(it.id) + '" style="display:' + (op ? 'block' : 'none') + ';padding:0 0 10px 38px">'
         + kv('Installée', it.inst) + kv('Stable disponible', it.stable ? it.stable.tag + ' (' + dfmt(it.stable.at) + ')' : 'aucune') + kv('Pré-version', it.tag + ' (' + dfmt(it.at) + ')') + kv('Entité', it.id) + kv('Projet repris ?', puOld(it) ? 'dernière stable ' + new Date(it.stable.at).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }) + ', pré-version ' + dfmt(it.at) : '')
         + '<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog : partie pré-version</div><div data-notes="' + e(it.id) + '">' + (op ? this._notesHtml(it) : '') + '</div></div>'
@@ -2099,7 +2171,7 @@ class MajPreCard extends HTMLElement {
         + '<div style="margin-top:6px;font-size:10.5px;color:var(--secondary-text-color)">« Installer seule » n’active pas l’option du marketplace. « Inclure » l’active pour ce dépôt : la mise à jour apparaît ensuite dans la liste des mises à jour en attente.' + (canInst ? '' : ' Cette entité n’accepte pas l’installation d’une version précise.') + '</div>'
         + '</div></div>';
     });
-    this._root.innerHTML = '<div style="' + BOX + '">' + body + '</div>';
+    this._root.innerHTML = '<style>' + window.__majPairCss + '</style><div style="' + BOX + '">' + body + '</div>';
     if (this._open) Object.keys(this._open).forEach(id => { if (this._open[id]) { const it = items.filter(x => x.id === id)[0]; if (it) this._loadNotes(it); } });
   }
   async _click(ev) {
@@ -2427,7 +2499,7 @@ class MajHistoCard extends HTMLElement {
     if (!this._bg) window.__majCfgSet('maj-histo-card', this._c);
     this._c.days = Math.max(1, Math.min(90, Number(this._c.days) || 7));
     if (!this._bg) (window.__majLive = window.__majLive || {})['maj-histo-card'] = this;
-    this._open = this._open || {}; this._notes = this._notes || {}; this._ev = this._ev || null;
+    this._open = this._open || {}; this._tab = this._tab || {}; this._notes = this._notes || {}; this._ev = this._ev || null;
     if (!this._root) { this._root = document.createElement('div'); this.appendChild(this._root); this._root.addEventListener('click', ev => this._click(ev)); }
     this._render();
   }
@@ -2712,6 +2784,15 @@ class MajHistoCard extends HTMLElement {
     const el = this._root.querySelector('[data-notes="' + ev.k + '"]');
     if (el) el.innerHTML = this._notesHtml(n);
   }
+  /* changelogs d'une ligne ouverte (deux pour une paire) */
+  _fillNotes(body) {
+    body.querySelectorAll('[data-notes]').forEach(el => {
+      const k = el.getAttribute('data-notes'), n = this._notes[k];
+      if (n) { el.innerHTML = this._notesHtml(n); return; }
+      const ev = (this._ev || []).filter(x => x.k === k)[0];
+      if (ev) { el.innerHTML = this._notesHtml({ loading: true }); this._loadNotes(ev); }
+    });
+  }
   _click(ev) {
     const t = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!t) return;
@@ -2725,7 +2806,12 @@ class MajHistoCard extends HTMLElement {
       body.style.display = open ? 'block' : 'none';
       if (chev) chev.style.transform = open ? 'rotate(180deg)' : 'none';
       this._open[k] = open;
-      if (open && body.querySelector('[data-notes]')) { const e = (this._ev || []).filter(x => x.k === k)[0]; if (e) { const n = this._notes[k]; if (n) body.querySelector('[data-notes]').innerHTML = this._notesHtml(n); else { body.querySelector('[data-notes]').innerHTML = this._notesHtml({ loading: true }); this._loadNotes(e); } } }
+      if (open) this._fillNotes(body);
+    } else if (a === 'ptab') {
+      const g = t.getAttribute('data-g'), box = t.closest('.majp');
+      this._tab[g] = k;
+      box.querySelectorAll('.majp-t').forEach(z => z.setAttribute('data-on', z.getAttribute('data-k') === k ? '1' : '0'));
+      box.querySelectorAll('.majp-p').forEach(z => z.setAttribute('data-on', z.getAttribute('data-pan') === k ? '1' : '0'));
     } else if (a === 'url') {
       window.open(t.getAttribute('data-url'), '_blank', 'noopener');
     }
@@ -2736,6 +2822,18 @@ class MajHistoCard extends HTMLElement {
     if (!a || !b) return 'unk';
     for (let i = 0; i < Math.max(a.length, b.length); i++) { const x = a[i] || 0, y = b[i] || 0; if (x !== y) return i === 0 ? 'maj' : (i === 1 ? 'min' : 'pat'); }
     return 'unk';
+  }
+  /* application + intégration installées à peu de temps d'écart : une seule ligne. Renvoie des groupes [x] ou [x, y] */
+  _group(evs) {
+    const W = (this._c.pair_hours === undefined || this._c.pair_hours === null || this._c.pair_hours === '' ? 6 : Number(this._c.pair_hours) || 0) * 3600000;
+    if (!W || !this._hass) return evs.map(x => [x]);
+    const P = window.__majPairs(this._hass), cand = [], mate = {};
+    const can = x => !x.fail && !x.dock && P.COMP[x.id];
+    evs.forEach((x, i) => { if (can(x)) evs.slice(i + 1).forEach(y => { if (y.id === P.COMP[x.id] && can(y) && Math.abs(x.t - y.t) <= W) cand.push([Math.abs(x.t - y.t), x, y]); }); });
+    cand.sort((a, b) => a[0] - b[0]).forEach(c => { if (!mate[c[1].k] && !mate[c[2].k]) { mate[c[1].k] = c[2]; mate[c[2].k] = c[1]; } });
+    const seen = {}, out = [];
+    evs.forEach(x => { if (seen[x.k]) return; const m = mate[x.k]; seen[x.k] = 1; if (m) seen[m.k] = 1; out.push(m ? [x, m] : [x]); });
+    return out;
   }
   _render() {
     if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); }
@@ -2754,11 +2852,12 @@ class MajHistoCard extends HTMLElement {
     const isFxi = x => this._flags(x).some(f => /^(Corrige |Faille de |Corrigée par )/.test(f[0]));
     const isFxu = x => this._flags(x).some(f => f[0] === 'Faille évitée' || f[0] === 'Bug évité');
     const pred = { all: () => true, pin: x => window.__majPinned(x.id, x.url), maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => !x.dock && !x.fail && !x.auto }[F] || (() => true);
-    const vis = (evs || []).filter(pred);
+    const grps = this._group(evs || []), nPairs = grps.filter(g => g.length > 1).length;
+    const vis = grps.filter(g => g.some(pred));
     const ents = {}; (evs || []).forEach(x => { if (!x.dock && !x.fail && x.n >= 2) ents[x.id] = 1; });
     const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = (evs || []).filter(x => !x.dock && x.fail).length, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
     const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => !x.dock && !x.fail && !x.auto).length };
-    const sum = [cnt.pin ? cnt.pin + ' épinglée' + (cnt.pin > 1 ? 's' : '') : '', nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
+    const sum = [nPairs ? nPairs + ' paire' + (nPairs > 1 ? 's' : '') + ' regroupée' + (nPairs > 1 ? 's' : '') : '', cnt.pin ? cnt.pin + ' épinglée' + (cnt.pin > 1 ? 's' : '') : '', nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
     const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk ? [['dk', 'Dockhand']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
     const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (n ? n + ' installée' + (n > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || cnt.dk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', cnt.dk ? cnt.dk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (n ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + n + '</span>' : '') + '</div>' + chipsF;
     let body = '';
@@ -2776,8 +2875,27 @@ class MajHistoCard extends HTMLElement {
     if (n || evs !== null) {
       body += '<div style="position:relative;padding:12px 0 2px 26px;min-height:18px">' + seg(0, false, 'bottom') + dot(BLU, '13px', true) + '<span style="' + small() + '">Maintenant</span></div>';
     }
-    vis.forEach((x, idx) => {
+    /* détails d'un élément installé : points d'attention, changelog, lien */
+    const det = x => {
       const fl = this._flags(x);
+      return (x.dock ? '<div style="margin-bottom:6px;font-size:11.5px;color:var(--secondary-text-color)">Conteneur géré par Dockhand : écosystème extérieur à Home Assistant, hors critères de suspicion.</div>' : '') + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
+        + (x.fail ? '' : '<div style="padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Changelog de la version ' + e(x.to) + '</div><div data-notes="' + e(x.k) + '">' + (this._notes[x.k] ? this._notesHtml(this._notes[x.k]) : '') + '</div></div>')
+        + (x.url ? '<div style="margin-top:6px"><span data-act="url" data-url="' + e(x.url) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:open-in-new', 14) + 'Notes complètes</span></div>' : '');
+    };
+    const pOrd = g => { const st = g.map(x => this._hass.states[x.id]); return st[0] && st[1] && window.__majRole(this._hass, st[0]) !== 'app' && window.__majRole(this._hass, st[1]) === 'app' ? [g[1], g[0]] : g; };
+    const roleX = x => { const st = this._hass.states[x.id]; return st ? window.__majRole(this._hass, st) : (x.app ? 'app' : 'int'); };
+    const kBadge = c => '<span style="flex:none;padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(c[1]) + ';background:color-mix(in srgb, ' + c[1] + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + c[1] + ' 45%, transparent)">' + c[0] + '</span>';
+    /* paire : un onglet par élément, deux colonnes dès que la place le permet */
+    const pairDet = (g, gk) => {
+      const two = pOrd(g), sel = this._tab[gk], cur = two.some(x => x.k === sel) ? sel : two[0].k;
+      const tabs = two.map(x => { const R = window.__majRoles[roleX(x)], bad = this._flags(x).some(f => f[2]); return '<div class="majp-t" data-act="ptab" data-g="' + e(gk) + '" data-k="' + e(x.k) + '" data-on="' + (x.k === cur ? 1 : 0) + '" style="--rc:' + R[2] + '">' + ic(R[1], 17) + '<span>' + R[0] + '</span>' + (bad ? '<span style="display:flex;color:' + mixC(RED) + '">' + ic('mdi:alert-octagon-outline', 15) + '</span>' : '') + '</div>'; }).join('');
+      const pans = two.map(x => { const R = window.__majRoles[roleX(x)]; return '<div class="majp-p" data-pan="' + e(x.k) + '" data-on="' + (x.k === cur ? 1 : 0) + '" style="--rc:' + R[2] + '"><div class="majp-ph">' + ic(R[1], 18) + '<span style="flex:1">' + R[0] + '</span>' + kBadge(KC[this._kind(x.from, x.to)]) + '</div><div style="font-size:12px;margin-bottom:6px;color:var(--secondary-text-color)">' + e(x.from) + ' → <b style="color:var(--primary-text-color)">' + e(x.to) + '</b> · installée à ' + new Date(x.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</div>' + det(x) + '</div>'; }).join('');
+      return '<div class="majp"><div class="majp-tabs">' + tabs + '</div><div class="majp-cols">' + pans + '</div></div>';
+    };
+    vis.forEach((g, idx) => {
+      const x = g[0], pair = g.length > 1, gk = pair ? 'g:' + pOrd(g).map(y => y.k).join('~') : x.k;
+      /* dans une paire, chaque alerte dit de quel élément elle vient */
+      const fl = pair ? pOrd(g).reduce((o, y) => o.concat(this._flags(y).map(f => [window.__majRoles[roleX(y)][0] + ' : ' + f[0], f[1], f[2], f[3]])), []) : this._flags(x);
       const d = new Date(x.t), dn = dayN(x.t);
       const lbl = dn === 0 ? 'Aujourd’hui' : (dn === 1 ? 'Hier' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }));
       const gapFrom = prevN === null ? 0 : prevN + 1;
@@ -2788,25 +2906,24 @@ class MajHistoCard extends HTMLElement {
       prevN = dn;
       if (lbl !== lastDay) { lastDay = lbl; body += '<div style="position:relative;padding:10px 0 2px 26px;' + small() + '">' + seg(idx, false) + ring('13px') + e(lbl) + '</div>'; }
       const DK = 'hsl(188, 70%, 42%)', AP = 'hsl(268, 60%, 62%)';
-      const kd = x.dock ? ['DOCKHAND', DK] : (x.fail ? ['ÉCHEC', RED] : KC[this._kind(x.from, x.to)]), kc = kd[1];
+      const kd = x.dock ? ['DOCKHAND', DK] : (x.fail ? ['ÉCHEC', RED] : KC[pair ? ['maj', 'min', 'pat', 'unk'].filter(z => g.some(y => this._kind(y.from, y.to) === z))[0] : this._kind(x.from, x.to)]), kc = kd[1];
       const cur = this._hass && this._hass.states[x.id];
       const ep = cur && cur.attributes.entity_picture ? String(cur.attributes.entity_picture) : '';
       const src = ep ? (ep.indexOf('/api/brands/') === 0 ? (this._tok ? ep + '?token=' + this._tok : '') : ep) : '';
       const pic = '<span style="position:relative;flex:none;width:28px;height:28px;display:block">' + circ(x.dock ? DK : (x.app ? AP : GRN), x.dock ? 'mdi:docker' : (x.app ? 'mdi:puzzle' : 'mdi:package-down'), 28) + (src ? '<img alt="" src="' + e(src) + '" style="position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;object-fit:contain" onerror="this.style.display=\'none\'">' : '') + '</span>';
-      const MC = x.dock || x.fail ? null : (x.auto ? ['Auto · Update Manager', 'spook:backup-clock', 'hsl(262, 60%, 60%)', 'Installée automatiquement par Update Manager.'] : ['Manuelle', 'mdi:account-outline', BLU, 'Installée à la main (hors Update Manager).']);
+      const autos = g.filter(y => y.auto).length;
+      const MC = x.dock || x.fail || (pair && autos === 1) ? null : (x.auto ? ['Auto · Update Manager', 'spook:backup-clock', 'hsl(262, 60%, 60%)', 'Installée automatiquement par Update Manager.'] : ['Manuelle', 'mdi:account-outline', BLU, 'Installée à la main (hors Update Manager).']);
       const mode = MC ? '<span title="' + e(MC[3]) + '" style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 3px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;vertical-align:middle;color:' + mixC(MC[2]) + ';background:color-mix(in srgb, ' + MC[2] + ' 16%, transparent)">' + ic(MC[1], 12) + e(MC[0]) + '</span>' : '';
-      const open = !!this._open[x.k];
+      const open = !!this._open[gk];
       const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      const nn = this._notes[x.k];
-      body += '<div style="position:relative;padding-left:26px;border-bottom:1px solid var(--divider-color)' + (x.dock ? ';background:color-mix(in srgb, ' + DK + ' 8%, transparent);border-radius:0 8px 8px 0' : (x.app ? ';background:color-mix(in srgb, ' + AP + ' 7%, transparent);border-radius:0 8px 8px 0' : '')) + '">' + seg(idx, false) + dot(kc, '19px', true)
-        + '<div data-act="tog" data-k="' + e(x.k) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + pic
-        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (window.__majPinned(x.id, x.url) ? '<span title="Élément épinglé" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:5px;width:18px;height:18px;border-radius:9px;color:var(--text-primary-color, #fff);background:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:12px;width:12px;height:12px"></ha-icon></span>' : '') + e(x.name) + '</div><div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div><div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? 'Conteneur Docker' : (x.app ? 'App' : '')) + (x.dock || x.app ? (mode ? ' · ' : '') : '') + mode + '</div>' + (window.__majNoteFor(x.id, x.url) ? '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(window.__majNoteFor(x.id, x.url)) + '</div>' : '') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
+      const pinned = g.some(y => window.__majPinned(y.id, y.url)), notes = g.map(y => window.__majNoteFor(y.id, y.url)).filter((z, i, l) => z && l.indexOf(z) === i);
+      body += '<div style="position:relative;padding-left:26px;border-bottom:1px solid var(--divider-color)' + (x.dock ? ';background:color-mix(in srgb, ' + DK + ' 8%, transparent);border-radius:0 8px 8px 0' : (x.app && !pair ? ';background:color-mix(in srgb, ' + AP + ' 7%, transparent);border-radius:0 8px 8px 0' : '')) + '">' + seg(idx, false) + dot(kc, '19px', true)
+        + '<div data-act="tog" data-k="' + e(gk) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + pic
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (pinned ? '<span title="Élément épinglé" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:5px;width:18px;height:18px;border-radius:9px;color:var(--text-primary-color, #fff);background:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:12px;width:12px;height:12px"></ha-icon></span>' : '') + e(x.name) + '</div>' + (pair ? '<div style="margin:2px 0 3px">' + window.__majPairPill() + '</div>' + pOrd(g).map(y => window.__majRoleLine(roleX(y), e(y.from) + ' → <b style="color:' + mixC(KC[this._kind(y.from, y.to)][1]) + '">' + e(y.to) + '</b>')).join('') : '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div>') + '<div style="font-size:10.5px;color:var(--secondary-text-color)">' + (pair ? (autos === 1 ? 'Une à la main, une automatique' : '') : (x.dock ? 'Conteneur Docker' : (x.app ? 'App' : '')) + (x.dock || x.app ? (mode ? ' · ' : '') : '')) + mode + '</div>' + notes.map(z => '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(z) + '</div>').join('') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
         + '<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div style="font-size:15px;font-weight:800;line-height:1.1;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + time + '</div><div style="font-size:10px;color:var(--secondary-text-color);white-space:nowrap">' + ago(Date.now() - x.t) + '</div><span style="padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span></div>'
         + '<span class="mh-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (open ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
-        + '<div data-body="' + e(x.k) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px 38px">'
-        + (x.dock ? '<div style="margin-bottom:6px;font-size:11.5px;color:var(--secondary-text-color)">Conteneur géré par Dockhand : écosystème extérieur à Home Assistant, hors critères de suspicion.</div>' : '') + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
-        + (x.fail ? '' : '<div style="padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Changelog de la version ' + e(x.to) + '</div><div data-notes="' + e(x.k) + '">' + (open && nn ? this._notesHtml(nn) : '') + '</div></div>')
-        + (x.url ? '<div style="margin-top:6px"><span data-act="url" data-url="' + e(x.url) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:open-in-new', 14) + 'Notes complètes</span></div>' : '')
+        + '<div data-body="' + e(gk) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px ' + (pair ? '0' : '38px') + '">'
+        + (pair ? pairDet(g, gk) : det(x))
         + '</div></div>';
     });
     if (evs !== null) {
@@ -2817,14 +2934,14 @@ class MajHistoCard extends HTMLElement {
     }
     const nNs = Object.keys(this._nst || {}).length, kb = Math.round(JSON.stringify(this._nst || {}).length / 1024);
     const foot = '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">Mémoire des changelogs : ' + nNs + ' note' + (nNs > 1 ? 's' : '') + ' · ' + kb + ' Ko</span><span data-act="purge" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:4px 12px;border-radius:14px;font-weight:800;color:hsl(6, 85%, 56%);background:color-mix(in srgb, hsl(6, 85%, 56%) 14%, transparent);border:1px solid color-mix(in srgb, hsl(6, 85%, 56%) 30%, transparent)">Purger</span></div>';
-    this._root.innerHTML = '<div style="' + BOX + '">' + head + body + foot + '</div>';
-    Object.keys(this._open).forEach(k => { if (this._open[k]) { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el && !this._notes[k]) { const ev = (this._ev || []).filter(x => x.k === k)[0]; if (ev) { el.innerHTML = this._notesHtml({ loading: true }); this._loadNotes(ev); } } } });
+    this._root.innerHTML = '<style>' + window.__majPairCss + '</style><div style="' + BOX + '">' + head + body + foot + '</div>';
+    this._root.querySelectorAll('[data-body]').forEach(b => { if (b.style.display !== 'none') this._fillNotes(b); });
   }
 }
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_translate": "Proposer la traduction des changelogs (IA)", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
   if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
@@ -3243,20 +3360,24 @@ class MajTasksCard extends HTMLElement {
     const FL = [['open', 'En cours', open.length], ['done', 'Terminées', done.length], ['all', 'Toutes', all.length]].filter(f => !window.__majHid(c, f[0]));
     const flt = c.show_filters !== false && all.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + FL.map(f => '<span data-act="f" data-v="' + f[0] + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? MK.VIO : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + f[2] + '</span>').join('') + '</div>' : '';
     const groups = {};
-    shown.forEach(x => { (groups[x.k] = groups[x.k] || []).push(x); });
-    const keys = Object.keys(groups).sort((a, b) => (P.has(b) ? 1 : 0) - (P.has(a) ? 1 : 0) || String(groups[a][0].name || a).localeCompare(String(groups[b][0].name || b)));
+    /* les tâches des deux éléments d'une paire sont réunies */
+    const h = this._hass, PR = h ? window.__majPairs(h) : { COMP: {}, PRIM: {} };
+    const gKey = k => k.indexOf('upd:') === 0 && PR.PRIM[k.slice(4)] ? 'upd:' + PR.PRIM[k.slice(4)] : k;
+    shown.forEach(x => { const k = gKey(x.k); (groups[k] = groups[k] || []).push(x); });
+    const pinG = k => P.has(k) || groups[k].some(x => P.has(x.k));
+    const keys = Object.keys(groups).sort((a, b) => (pinG(b) ? 1 : 0) - (pinG(a) ? 1 : 0) || String(groups[a][0].name || a).localeCompare(String(groups[b][0].name || b)));
     let body = '';
     keys.forEach((k, gi) => {
       const ts = groups[k].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || a.at - b.at);
-      const nm = ts[0].name || k.replace(/^(upd|repo):/, '');
+      const nm = String(ts[0].name || k.replace(/^(upd|repo):/, '')).replace(/ (Mise à jour|Update)$/i, ''), pid = window.__majKeyEnt(h, k), two = pid && PR.COMP[pid];
       body += '<div style="' + (gi ? 'border-top:1px solid var(--divider-color);' : '') + 'padding:8px 0 6px">'
-        + '<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + '<span style="color:' + mx(k.indexOf('upd:') === 0 ? MK.AMB : MK.VIO) + ';display:flex">' + ic(k.indexOf('upd:') === 0 ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(nm) + '</span></div>'
+        + '<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + '<span style="color:' + mx(k.indexOf('upd:') === 0 ? MK.AMB : MK.VIO) + ';display:flex">' + ic(k.indexOf('upd:') === 0 ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span><span style="flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(nm) + '</span>' + (two ? window.__majPairPill() : '') + '</div>' + (two ? '<div style="margin:2px 0 4px 22px">' + window.__majPairLines(h, PR, pid) + '</div>' : '')
         + ts.map(x => {
           const st = this._status(x), V = x.done ? MK.GRY : MK.VIO;
           return '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;padding:4px 6px 4px 4px;border-radius:8px;border-left:3px solid ' + V + ';background:color-mix(in srgb, ' + V + ' 7%, transparent)' + (x.done ? ';opacity:.6' : '') + '">'
             + '<span data-act="done" data-k="' + e(x.id) + '" style="flex:none;cursor:pointer;touch-action:manipulation;margin-top:1px;width:18px;height:18px;border-radius:5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ' + V + ';background:' + (x.done ? V : 'transparent') + '">' + (x.done ? ic('mdi:check', 13) : '') + '</span>'
             + '<div style="flex:1;min-width:0"><div style="font-size:12px;line-height:1.35;color:var(--primary-text-color);white-space:pre-wrap;word-break:break-word' + (x.done ? ';text-decoration:line-through' : '') + '">' + e(x.txt) + '</div>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div></div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (two && k.indexOf('upd:') === 0 && h.states[x.k.slice(4)] ? chip(window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][0], window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][2]) : '') + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div></div>'
             + '<span data-act="del" data-k="' + e(x.id) + '" title="Supprimer" style="flex:none;cursor:pointer;touch-action:manipulation;color:var(--secondary-text-color);display:flex;padding:2px">' + ic('mdi:delete-outline', 17) + '</span></div>';
         }).join('') + '</div>';
     });
@@ -3390,7 +3511,9 @@ class MajNotesCard extends HTMLElement {
     const kv = (a, b) => b ? '<div style="display:flex;gap:8px;font-size:11.5px;padding:1px 0"><span style="color:var(--secondary-text-color);min-width:92px">' + e(a) + '</span><span style="color:var(--primary-text-color);font-weight:600;min-width:0;word-break:break-word">' + e(b) + '</span></div>' : '';
     const AB = (act, k, ico, lab, col, extra) => window.__majActBtn('data-act="' + act + '" data-k="' + e(k) + '"' + (extra || ''), ico, lab, col, false);
     let body = '';
+    const hs = this._hass, PR2 = hs ? window.__majPairs(hs) : { COMP: {}, PRIM: {} };
     shown.forEach((x, i) => {
+      const two = x.eid && PR2.COMP[x.eid], ro = two ? window.__majRoles[window.__majRole(hs, hs.states[x.eid])] : null;
       const col = x.kind === 'upd' ? NK.AMB : NK.VIO, op = !!this._open[x.k], opn = x.tasks.filter(t => !t.done).length;
       const vers = [].concat(x.lat ? [['Disponible', String(x.lat)]] : []).concat(x.inst && String(x.inst) !== String(x.lat) ? [['Installée', String(x.inst)]] : []);
       const stc = x.gone ? ['Élément absent', NK.GRY] : (x.prog ? ['Installation en cours', NK.BLU] : (x.on ? ['À installer', NK.AMB] : (x.eid ? ['À jour', NK.GRN] : null)));
@@ -3398,10 +3521,10 @@ class MajNotesCard extends HTMLElement {
         + '<div data-act="tog" data-k="' + e(x.k) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0 4px;user-select:none;touch-action:manipulation">'
         + '<span style="width:28px;height:28px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb, ' + col + ' 16%, transparent);color:' + mx(col) + '">' + nIc(x.kind === 'upd' ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span>'
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + e(x.name) + '</div>'
-        + '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.inst || x.lat ? e(x.inst || '?') + ' → ' + e(x.lat || '?') + ' · ' : '') + 'note du ' + dt(x.at) + '</div></div>'
+        + '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (!two && (x.inst || x.lat) ? e(x.inst || '?') + ' → ' + e(x.lat || '?') + ' · ' : '') + 'note du ' + dt(x.at) + '</div>' + (two ? '<div style="margin-top:2px">' + window.__majPairLines(hs, PR2, x.eid) + '</div>' : '') + '</div>'
         + '<span class="mn-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + nIc('mdi:chevron-down', 20) + '</span></div>'
         + '<div style="padding:4px 8px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:12px;line-height:1.4;white-space:pre-wrap;word-break:break-word;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(x.t) + '</div>'
-        + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">' + chip(x.kind === 'upd' ? 'Mise à jour' : 'Dépôt', col) + (stc ? chip(stc[0], stc[1]) : '') + (x.pin ? chip('Épinglé', NK.BLU) : '') + (opn ? chip(opn + ' tâche' + (opn > 1 ? 's' : '') + ' en cours', NK.VIO) : '') + (x.read ? chip('Lu', NK.GRY) : '') + '</div>'
+        + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">' + chip(x.kind === 'upd' ? 'Mise à jour' : 'Dépôt', col) + (two ? window.__majPairPill() + chip('Note sur ' + ro[3], ro[2]) : '') + (stc ? chip(stc[0], stc[1]) : '') + (x.pin ? chip('Épinglé', NK.BLU) : '') + (opn ? chip(opn + ' tâche' + (opn > 1 ? 's' : '') + ' en cours', NK.VIO) : '') + (x.read ? chip('Lu', NK.GRY) : '') + '</div>'
         + '<div style="display:flex;gap:6px;margin-top:8px">' + AB('nedit', x.k, 'mdi:pencil-outline', 'Modifier', NK.SLA) + AB('n2t', x.k, 'mdi:clipboard-plus-outline', 'En tâche', NK.VIO) + AB('ndel', x.k, 'mdi:delete-outline', 'Supprimer', NK.RED) + '</div>'
         + '<div data-body="' + e(x.k) + '" style="display:' + (op ? 'block' : 'none') + ';margin-top:8px">'
         + kv('Dépôt', x.kind === 'repo' ? x.k.slice(5) : '') + kv('Entité', x.eid) + kv('Installée', x.inst) + kv('Disponible', x.lat) + kv('Note écrite', dt(x.at)) + kv('Épingle', x.pin ? 'Oui' : '') + kv('Lecture', x.eid ? (x.read ? 'Lu pour la version ' + x.lat : 'Non lu') : '')

@@ -96,6 +96,17 @@ Boutons du cadre « Pour les deux » :
 - **Attendre l'autre** : quand un seul des deux a une mise à jour, marque l'élément comme lu mais ne l'envoie pas à Update Manager. Sa mise à jour est ignorée dans Home Assistant jusqu'à l'arrivée de celle de l'autre ; « Lu pour les deux » les envoie alors ensemble (« Ne plus attendre » annule).
 - **Lier / Délier** : sur une ligne sans compagnon, « Lier à… » propose la liste ; « Délier » est mémorisé et la détection ne remet pas la paire. Les liens sont enregistrés côté serveur (clé `majlinks`), partagés entre appareils et inclus dans l'export. Option `auto_pairs` pour désactiver la détection.
 
+### Les paires dans les autres cartes
+
+La détection et les liens manuels de la carte Mises à jour (option `auto_pairs` comprise) servent aussi aux autres cartes :
+- **En-tête** : une paire compte pour 1 mise à jour en attente, comme dans la carte Mises à jour.
+- **Historique** : l'application et l'intégration installées à moins de 6 h d'écart (`pair_hours`) sont sur une seule ligne, avec un onglet par élément, ou deux colonnes dès 640 px. Les totaux comptent toujours chaque installation. Un filtre garde la ligne si l'un des deux correspond.
+- **Tâches** : les tâches des deux éléments sont réunies, chacune avec l'étiquette « Application » ou « Intégration ».
+- **Notes** : pastille « Liée », versions des deux et élément visé par la note.
+- **Pré-versions** : version du compagnon, et encadré si la pré-version demande une version de l'autre. Seuls les éléments du marketplace sont analysés : les pré-versions des applications ne sont pas recherchées. Deux éléments du marketplace liés à la main se suivent dans la liste, sauf avec les tris Catégories et Maturité.
+
+Projets abandonnés, Dépréciations et Tendances gardent un élément par ligne.
+
 ## Mises à jour non installables
 
 Une entité de mise à jour sans la fonction « installer » (installation manuelle) n'a ni bouton Installer ni case à cocher, est exclue de l'installation groupée et n'est jamais envoyée à Update Manager. Un message « Installation manuelle » l'indique.
@@ -152,7 +163,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
-| Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. |
+| Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. Application et intégration liées sur une seule ligne. |
 | Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
 | Tâches des mises à jour | `custom:maj-tasks-card` | Tâches liées à une version, regroupées par élément, avec leur état (installée, à installer). |
 | Notes | `custom:maj-notes-card` | Toutes les notes avec leurs détails et filtres ; modifier, supprimer, transformer en tâche avec choix de la version. |
@@ -184,6 +195,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
 | Historique | `days` | `7` | Période affichée (1 à 90 jours). |
 | Historique | `default_filter` | `all` | Filtre au chargement. |
+| Historique | `pair_hours` | `6` | Écart maximum, en heures (0 à 48), pour regrouper l'application et son intégration. `0` : ne pas regrouper. |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
 | Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |
 | Tendances | `top` | `5` | Éléments par liste (3 à 20). |
