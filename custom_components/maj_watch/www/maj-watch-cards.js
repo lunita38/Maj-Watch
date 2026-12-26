@@ -841,8 +841,23 @@ window.__majNeed = (r, rf, rt, t) => {
   const now = r.ver ? okv(t.inst) : !t.both, next = r.ver ? okv(t.lat) : true, both = t.both;
   const st = now === null ? 'unk' : (now ? 'ok' : (both && next ? 'soon' : 'ko'));
   const a = window.__majRoles[rf][3], b = window.__majRoles[rt][3], op = { '>=': ' ≥ ', '<=': ' ≤ ', '=': ' exactement en ' }[r.op];
-  return { st: st, line: r.line, label: r.ver ? (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande ' + b + op + r.ver : (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande de mettre aussi à jour ' + b,
+  return { st: st, line: r.line, rf: rf, rt: rt, ver: r.ver || '', op: r.ver ? op : '', label: r.ver ? (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande ' + b + op + r.ver : (a.charAt(0).toUpperCase() + a.slice(1)) + ' demande de mettre aussi à jour ' + b,
     sub: st === 'ok' ? (both && next === false ? 'Déjà rempli (tu as ' + t.inst + '), mais la ' + t.lat + ' ne conviendrait plus : n’installe pas les deux.' : (r.ver ? 'Déjà rempli : tu as ' + t.inst + '.' : 'L’autre est déjà à jour.')) : st === 'soon' ? (r.ver ? 'Tu as ' + t.inst + ' : rempli avec la ' + t.lat + ', donc installe les deux.' : 'Installe les deux.') : st === 'unk' ? 'À vérifier : version installée illisible.' : 'Tu as ' + t.inst + (both ? ' et la ' + t.lat + ' disponible ne convient pas.' : ' et aucune mise à jour ne convient pour l’instant : mieux vaut attendre.'), warn: st === 'ok' && both && next === false };
+};
+/* demandes identiques réunies : même phrase répétée, ou les deux éléments qui se demandent la même chose */
+window.__majNeedMerge = list => {
+  const out = [];
+  list.forEach(x => {
+    const y = out.filter(o => o.st === x.st && !o.warn === !x.warn && o.op === x.op && o.ver === x.ver)[0];
+    if (!y) { out.push(Object.assign({}, x, { lines: [x.line], subs: [x.sub] })); return; }
+    if (y.lines.indexOf(x.line) < 0) y.lines.push(x.line);
+    if (y.subs.indexOf(x.sub) < 0) y.subs.push(x.sub);
+    if (y.two || y.label === x.label) return;
+    y.two = true;
+    const a = window.__majRoles[y.rf][3], b = window.__majRoles[x.rf][3], who = a === b ? 'Les deux' : a.charAt(0).toUpperCase() + a.slice(1) + ' et ' + b;
+    y.label = who + (y.ver ? ' demandent chacune l’autre en version' + y.op + y.ver : ' demandent à être mises à jour ensemble');
+  });
+  return out;
 };
 /* entité d'une clé « upd:<entité> » ou « repo:<dépôt> » */
 window.__majKeyEnt = (hass, k) => {
@@ -1702,12 +1717,26 @@ const build = (variables, hass) => {
     const f = arr => arr.filter(x => x.k === 'core' || ln.indexOf(x.line) < 0), r = { it: f(q.it), ko: f(q.ko), unk: f(q.unk), ok: f(q.ok) };
     return r.it.length ? r : null;
   };
-  /* bandeaux d'alerte d'un élément ; pfx = de qui vient l'alerte, dans une paire */
-  const bansOf = (s, pfx) => {
-    const an = anOf(s), prq = prqRow(s), w = !!pfx;
+  /* alertes d'un élément : [couleur, icône, texte, long] */
+  const alertsOf = s => {
+    const an = anOf(s), prq = prqRow(s), out = [];
     const prqShort = arr => arr.slice(0, 3).map(x => x.short + (x.have && x.st !== 'unk' ? ' (tu as ' + x.have + ')' : '')).join(' · ') + (arr.length > 3 ? ' · +' + (arr.length - 3) : '');
-    const prqBan = !prq ? '' : prq.ko.length ? ban(RED, 'mdi:alert-circle-outline', pfx + 'Prérequis non remplis : ' + prqShort(prq.ko) + (prq.ko[0].note ? ' · ' + prq.ko[0].note : ''), true) : prq.unk.length ? ban(AMB, 'mdi:help-circle-outline', pfx + 'Prérequis à vérifier : ' + prq.unk.slice(0, 3).map(x => x.short).join(' · ') + (prq.unk.length > 3 ? ' · +' + (prq.unk.length - 3) : ''), true) : ban(GRN, 'mdi:check-circle-outline', pfx + 'Prérequis remplis : ' + prqShort(prq.ok), true);
-    return (prq && prq.ko.length ? prqBan : '') + (an && an.sec ? ban(RED, 'mdi:shield-alert-outline', pfx + 'Correctif de sécurité', w) : '') + (an && an.hot ? ban(ORA, 'mdi:fire-alert', pfx + 'Correctif critique ou urgent', w) : '') + (an && an.brk ? ban(RED, 'mdi:alert-octagon-outline', pfx + 'Rupture de compatibilité annoncée', w) : '') + (prq && !prq.ko.length ? prqBan : '');
+    if (prq && prq.ko.length) out.push([RED, 'mdi:alert-circle-outline', 'Prérequis non remplis : ' + prqShort(prq.ko) + (prq.ko[0].note ? ' · ' + prq.ko[0].note : ''), true]);
+    if (an && an.sec) out.push([RED, 'mdi:shield-alert-outline', 'Correctif de sécurité']);
+    if (an && an.hot) out.push([ORA, 'mdi:fire-alert', 'Correctif critique ou urgent']);
+    if (an && an.brk) out.push([RED, 'mdi:alert-octagon-outline', 'Rupture de compatibilité annoncée']);
+    if (prq && !prq.ko.length) out.push(prq.unk.length ? [AMB, 'mdi:help-circle-outline', 'Prérequis à vérifier : ' + prq.unk.slice(0, 3).map(x => x.short).join(' · ') + (prq.unk.length > 3 ? ' · +' + (prq.unk.length - 3) : ''), true] : [GRN, 'mdi:check-circle-outline', 'Prérequis remplis : ' + prqShort(prq.ok), true]);
+    return out;
+  };
+  /* bandeaux d'une ligne ; dans une paire, chacun dit de qui il vient, et une alerte commune aux deux n'a qu'un bandeau */
+  const bansOf = els => {
+    if (els.length < 2 && !COMP[els[0].entity_id]) return alertsOf(els[0]).map(x => ban(x[0], x[1], x[2], x[3])).join('');
+    const out = [];
+    els.forEach(el => alertsOf(el).forEach(x => {
+      const y = out.filter(o => o.x[0] === x[0] && o.x[2] === x[2])[0];
+      if (y) y.w.push(roleOf(el)); else out.push({ x: x, w: [roleOf(el)] });
+    }));
+    return out.map(o => ban(o.x[0], o.x[1], (o.w.length < 2 ? o.w[0] : o.w[0] === o.w[1] ? 'Les deux' : o.w[0] + ' et ' + o.w[1].toLowerCase()) + ' : ' + o.x[2], true)).join('');
   };
   /* détails complets d'un élément ; big = changelog toujours ouvert (popup) */
   const detailOf = (s, big) => {
@@ -1743,7 +1772,7 @@ const build = (variables, hass) => {
     const wt = [s, c].filter(x => waiting(x.entity_id))[0], bothOn = [s, c].every(x => okInst(x) || (waiting(x.entity_id) && canInst(x))), anyOn = pend(s) || pend(c), solo = [s, c].filter(x => x.state === 'on'), one = solo.length === 1 && !wt;
     const cur = two.some(x => x.entity_id === OPEN[key]) ? OPEN[key] : (two.filter(pend)[0] || two[0]).entity_id;
     const pb = (act, t, i2, f, m) => `<span class="majp-b${f ? ' f' : ''}" data-maj="${act}" data-mid="${m || id}">${ic(i2, f ? 18 : 15)}<span>${esc(t)}</span></span>`;
-    const need = needsOf(s).map(x => `<div class="majp-need" style="--nc:${x.warn ? RED : NC[x.st][0]}"><span style="display:flex;margin-top:1px;color:${mixC(x.warn ? RED : NC[x.st][0])}">${ic(NC[x.st][1], 20)}</span><div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:800;overflow-wrap:anywhere">${esc(x.label)}</div><div style="font-size:12px;font-weight:600">${esc(x.sub)}</div><div style="margin-top:2px;font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">« ${esc(x.line)} »</div></div></div>`).join('');
+    const need = window.__majNeedMerge(needsOf(s)).map(x => `<div class="majp-need" style="--nc:${x.warn ? RED : NC[x.st][0]}"><span style="display:flex;margin-top:1px;color:${mixC(x.warn ? RED : NC[x.st][0])}">${ic(NC[x.st][1], 20)}</span><div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:800;overflow-wrap:anywhere">${esc(x.label)}</div><div style="font-size:12px;font-weight:600">${esc(x.subs.join(' '))}</div>${x.lines.map(l => `<div style="margin-top:2px;font-size:11px;color:var(--secondary-text-color);overflow-wrap:anywhere">« ${esc(l)} »</div>`).join('')}</div></div>`).join('');
     const info = one ? ban(AMB, 'mdi:link-variant', 'Un seul des deux a une mise à jour : l’autre n’est peut-être pas encore prête.', true) : (wt && solo.length ? ban(BLU, 'mdi:timer-sand', 'L’autre attendait cette mise à jour : « Lu pour les deux » les envoie ensemble à Update Manager.', true) : '');
     const both = `<div class="majp-both"><div class="majp-h">${ic('mdi:link-variant', 15)}<span>Pour les deux</span>${big ? '' : `<span class="majp-x" data-maj="pbig" data-mid="${id}">${ic('mdi:arrow-expand', 15)}Agrandir</span>`}</div>${need}${info ? `<div style="margin-bottom:8px">${info}</div>` : ''}<div class="majp-g">${bothOn ? pb('pinst', 'Installer les deux', 'mdi:download-multiple', true) : ''}${anyOn ? pb('pread', 'Lu pour les deux', 'mdi:eye-check-outline') : ''}${one ? pb('pwait', 'Attendre l’autre', 'mdi:timer-sand', false, solo[0].entity_id) : ''}${wt ? pb('pwaitoff', 'Ne plus attendre', 'mdi:timer-sand-off') : ''}${pb('unlink', 'Délier', 'mdi:link-variant-off')}</div></div>`;
     const flag = x => { const an = anOf(x), q = prqRow(x); return !pend(x) ? ['mdi:check-circle-outline', GRN] : (an && (an.brk || an.sec || an.hot)) || (q && q.ko.length) ? ['mdi:alert-octagon-outline', RED] : waiting(x.entity_id) ? ['mdi:timer-sand', BLU] : null; };
@@ -1796,8 +1825,8 @@ const build = (variables, hass) => {
     const cid = COMP[id], cst = cid ? hass.states[cid] : null, cOn = !!cst && (cst.state === 'on' || waiting(cid)), csc = cst && SCHE[cid];
     if (cst && Number((cst.attributes || {}).supported_features || 0) & 16) fetchNotes(cid, cst.attributes.latest_version, cst.attributes.installed_version);
     const rk0 = 'upd:' + id + '@' + a.latest_version, rd = window.__majRead.has(rk0);
-    const needB = cst ? needsOf(s).filter(x => x.st !== 'ok' || x.warn).map(x => `<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;padding:5px 8px;border-radius:7px;border:1.5px solid ${NC[x.warn ? 'ko' : x.st][0]};font-size:11.5px;font-weight:800;line-height:1.3;color:var(--primary-text-color);background:color-mix(in srgb, ${NC[x.warn ? 'ko' : x.st][0]} 18%, transparent)"><span style="display:flex;color:${mixC(NC[x.warn ? 'ko' : x.st][0])}">${ic(NC[x.warn ? 'ko' : x.st][1], 15)}</span><span style="min-width:0">${esc(x.label)}</span></div>`).join('') : '';
-    const bans = needB + (cst ? pairOrd(s).filter(x => x === s || cOn).map(x => bansOf(x, roleOf(x) + ' : ')).join('') : bansOf(s, ''));
+    const needB = cst ? window.__majNeedMerge(needsOf(s).filter(x => x.st !== 'ok' || x.warn)).map(x => `<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;padding:5px 8px;border-radius:7px;border:1.5px solid ${NC[x.warn ? 'ko' : x.st][0]};font-size:11.5px;font-weight:800;line-height:1.3;color:var(--primary-text-color);background:color-mix(in srgb, ${NC[x.warn ? 'ko' : x.st][0]} 18%, transparent)"><span style="display:flex;color:${mixC(NC[x.warn ? 'ko' : x.st][0])}">${ic(NC[x.warn ? 'ko' : x.st][1], 15)}</span><span style="min-width:0">${esc(x.label)}</span></div>`).join('') : '';
+    const bans = needB + bansOf(cst ? pairOrd(s).filter(x => x === s || cOn) : [s]);
     const vLine = x => { const xa = x.attributes || {}, on = x.state === 'on' || waiting(x.entity_id), r = ROLES[roleK(x)]; return `<div style="display:flex;align-items:center;gap:4px;min-width:0"><span style="display:flex;color:${mixC(r[2])}">${ic(r[1], 14)}</span><span style="flex:none;width:68px">${r[0]}</span><span style="min-width:0;overflow-wrap:anywhere">${esc(xa.installed_version || '?')}${on ? ' → <b style="color:' + mixC(VK[vkind(x)][1]) + '">' + esc(xa.latest_version || '?') + '</b>' + (waiting(x.entity_id) ? ' · en attente' : '') : ' · à jour'}</span></div>`; };
     const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;

@@ -16,9 +16,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
 
-## Dernière version : 1.9.0
+## Dernière version : 1.9.1
 
-- **Changelog d'origine** : quand une application renvoie au changelog d'un autre dépôt GitHub (applications alexbelgium), les notes de ce projet s'affichent aussi, avec une mention discrète, dans Mises à jour et Historique. Option `show_upstream`.
+- **Un seul bandeau par paire** quand l'application et l'intégration annoncent la même alerte ou se demandent la même chose, dans la carte Mises à jour.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -82,7 +82,7 @@ Dans la carte **Tendances et données**, « Exporter » télécharge (et copie) 
 
 ## Application + intégration compagnon
 
-Beaucoup d'applications ont une intégration compagnon, mises à jour ensemble. La carte Mises à jour repère ces paires (même nom, ou même dépôt GitHub que l'intégration, sans ambiguïté) et les regroupe sur une seule ligne, avec une pastille « Liée ». La ligne fermée montre les deux versions, et chaque alerte dit si elle vient de l'application ou de l'intégration.
+Beaucoup d'applications ont une intégration compagnon, mises à jour ensemble. La carte Mises à jour repère ces paires (même nom, ou même dépôt GitHub que l'intégration, sans ambiguïté) et les regroupe sur une seule ligne, avec une pastille « Liée ». La ligne fermée montre les deux versions, et chaque alerte dit si elle vient de l'application ou de l'intégration. Quand les deux annoncent la même chose, un seul bandeau la montre (« Application et intégration : Correctif de sécurité »).
 
 La ligne dépliée a deux parties :
 - un cadre **Pour les deux**, avec les boutons qui agissent sur la paire (voir plus bas) ;
@@ -90,7 +90,7 @@ La ligne dépliée a deux parties :
 
 **Agrandir** ouvre la paire dans un popup, en deux colonnes sur grand écran.
 
-**Version de l'autre demandée.** Si le changelog de l'un demande une version de l'autre (« Requires add-on 0.6.6 or newer », « Pairs with integration 0.6.7 », « add-on versions older than 2.3.0 are no longer supported ») ou de les mettre à jour ensemble, un encadré l'annonce : orange si installer les deux suffit, rouge si aucune version disponible ne convient, vert si c'est déjà rempli. La phrase du changelog est citée. La détection repose sur des phrases courantes, d'abord en anglais (la langue de la plupart des changelogs), puis en français, sans traduction préalable : une formulation inhabituelle peut passer inaperçue.
+**Version de l'autre demandée.** Si le changelog de l'un demande une version de l'autre (« Requires add-on 0.6.6 or newer », « Pairs with integration 0.6.7 », « add-on versions older than 2.3.0 are no longer supported ») ou de les mettre à jour ensemble, un encadré l'annonce : orange si installer les deux suffit, rouge si aucune version disponible ne convient, vert si c'est déjà rempli. La phrase du changelog est citée. Si les deux se demandent la même chose, un seul encadré le dit et cite les deux phrases. La détection repose sur des phrases courantes, d'abord en anglais (la langue de la plupart des changelogs), puis en français, sans traduction préalable : une formulation inhabituelle peut passer inaperçue.
 
 Boutons du cadre « Pour les deux » :
 - **Installer les deux** : l'application d'abord, puis l'intégration (réglable avec `pair_order`). Cocher la ligne et « Mettre à jour (N) » installent aussi le compagnon.

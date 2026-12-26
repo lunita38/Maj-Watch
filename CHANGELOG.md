@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.1
+
+### Modifié
+- Mises à jour : quand l'application et l'intégration d'une paire annoncent la même alerte ou se demandent la même chose, un seul bandeau remplace les deux (« Application et intégration : Correctif de sécurité », « L'application et l'intégration demandent à être mises à jour ensemble »). Des alertes différentes gardent chacune leur bandeau.
+
 ## 1.9.0
 
 ### Nouveau
