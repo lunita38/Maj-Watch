@@ -129,6 +129,15 @@ Quand une note de version contient plusieurs langues (sections « English » et 
 
 Quand le changelog d'une mise à jour empile toutes les versions (la dernière en haut), la carte Mises à jour n'affiche que celles qui te concernent : de la version qui suit la tienne jusqu'à la dernière. Une ligne indique « 3 versions sur 25 » et un bouton « Tout le changelog » affiche le reste. Les alertes (sécurité, rupture, prérequis) ne regardent que ces versions.
 
+## Changelog d'origine
+
+Certaines applications (dépôt alexbelgium, par exemple) écrivent seulement « Update to latest version from auteur/projet (changelog : https://github.com/auteur/projet/releases) ». Les cartes Mises à jour et Historique lisent alors aussi les notes du projet cité et les affichent à la suite, sous une ligne discrète « Changelog d'origine, repris de auteur/projet » avec le lien.
+
+- Versions affichées : celles du projet d'origine comprises entre la tienne et la nouvelle (6 au plus, un lien pour les autres). Une seule publication par version ; une pré-version n'est prise que si la version visée n'existe pas en stable.
+- Les alertes sécurité, correctif urgent et rupture tiennent compte de ces notes, pas les prérequis (ils visent rarement Home Assistant). La traduction les inclut.
+- Les requêtes passent par l'intégration (cache et quota communs). Si la version est introuvable ou GitHub injoignable, une ligne le dit et donne le lien.
+- Seuls les liens vers GitHub sont suivis. Option `show_upstream` pour désactiver.
+
 ## Prérequis annoncés
 
 La carte Mises à jour lit le changelog à la recherche de prérequis : version minimale de Home Assistant (« requires Home Assistant 2026.11 », « minimum HA 2026.12 »), autre composant ou application nécessaire (« requires the Zigbee2MQTT add-on »), version minimale d'un autre composant (« requires Music Assistant 2.4.0 »). Chaque prérequis est comparé à ton installation et un bandeau l'indique : rouge si non rempli (« HA ≥ 2027.1, tu as 2026.12.3 »), orange si à vérifier (composant non retrouvé ou version non lisible), vert si rempli. Le détail, avec la ligne du changelog, est dans la ligne dépliée. Un filtre « Prérequis » liste les mises à jour à vérifier, et celles dont un prérequis n'est pas rempli remontent dans le tri par importance. La détection repose sur des phrases courantes (anglais et français) : une formulation inhabituelle peut passer inaperçue.
@@ -185,6 +194,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
 | Mises à jour | `pair_order` | `app` | Ordre de « Installer les deux » : `app` (application d'abord) ou `integration`. |
 | Mises à jour, Pré-versions, Historique | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
+| Mises à jour, Historique | `show_upstream` | `true` | Affiche aussi le changelog du projet d'origine quand celui de l'application y renvoie. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `show_filters` | `true` | Affiche les puces de filtre. |
 | Mises à jour, Pré-versions, Projets abandonnés, Notes | `show_sort` | `true` | Affiche le tri. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
