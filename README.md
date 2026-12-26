@@ -16,9 +16,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
 
-## Dernière version : 1.9.0
+## Dernière version : 1.9.1
 
-- **Changelog d'origine** : quand une application renvoie au changelog d'un autre dépôt GitHub (applications alexbelgium), les notes de ce projet s'affichent aussi, avec une mention discrète, dans Mises à jour et Historique. Option `show_upstream`.
+- **Un seul bandeau par paire** quand l'application et l'intégration annoncent la même alerte ou se demandent la même chose, dans la carte Mises à jour.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
