@@ -269,6 +269,97 @@ window.__majSlice = (md, inst, latest) => {
   return out;
 };
 
+/* Changelog d'origine : certaines apps (dépôt alexbelgium…) n'écrivent que « Update to latest version from
+   auteur/projet (changelog : https://github.com/auteur/projet/releases) ». On retrouve les versions du projet
+   d'origine comprises entre l'installée et la nouvelle, et on lit leurs notes. */
+window.__majUpRef = (text, inst, ver, own) => {
+  const lo = window.__majVn(inst), refs = [];
+  let head = null, fence = false;
+  String(text || '').split(String.fromCharCode(10)).forEach(l => {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return; }
+    if (fence) return;
+    const h = /^\s*#{1,6}\s*\[?\s*(?:version\s*)?[vV]?(\d+(?:[.]\d+)+)/.exec(l);
+    if (h) { head = h[1]; return; }
+    if (!/change ?log|release notes|notes de version|journal/i.test(l)) return;
+    const m = /https?:[/][/]github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/](?:releases|tags)(?:[/]tag[/]([^\s)\]>"'?#]+))?[/]?)?(?=[\s)\]>"',;]|[.]?$)/i.exec(l);
+    if (!m || (own && m[1].toLowerCase() === String(own).toLowerCase())) return;
+    const v = head || String(ver || '');
+    if (!window.__majVn(v)) return;
+    if (lo && !(window.__majVc(v, inst) > 0)) return;
+    if (window.__majVn(ver) && window.__majVc(v, ver) > 0) return;
+    let tag = m[2] || '';
+    try { tag = decodeURIComponent(tag); } catch (e) { }
+    refs.push({ repo: m[1], v: v, tag: tag });
+  });
+  if (!refs.length) return null;
+  const top = refs.reduce((a, b) => (window.__majVc(b.v, a.v) > 0 ? b : a));
+  return { repo: top.repo, v: top.v, tag: top.tag, url: 'https://github.com/' + top.repo + '/releases' };
+};
+/* une seule publication par version : stable d'abord, puis nom de tag le plus simple, puis la plus récente */
+window.__majUpPick = (list, inst, target) => {
+  const by = {}, BETA = /(?:alpha|beta|nightly|dev|preview|canary|[-.]?rc)[-.]?\d*/i;
+  list.forEach(x => {
+    const m = /\d+(?:[.]\d+)+/.exec(x.tag);
+    if (!m) return;
+    const v = m[0], c = window.__majVc(v, target);
+    if (c > 0 || (c < 0 && !(window.__majVn(inst) && window.__majVc(v, inst) > 0))) return;
+    const o = { v: v, tag: x.tag, at: x.at, body: x.body, pre: x.pre || BETA.test(x.tag), sfx: !/^[vV]?\d/.test(x.tag), same: c === 0 };
+    if (o.pre && !o.same) return;
+    const k = window.__majVn(v).join('.').replace(/(?:[.]0)+$/, ''), p = by[k];
+    if (!p || (p.pre !== o.pre ? p.pre : p.sfx !== o.sfx ? p.sfx : o.at > p.at)) by[k] = o;
+  });
+  return Object.keys(by).map(k => by[k]).sort((a, b) => window.__majVc(b.v, a.v));
+};
+window.__majUpC = {};
+window.__majUpLoad = (ref, inst) => {
+  const key = ref.repo + '|' + ref.v + '|' + (inst || '') + '|' + ref.tag, C = window.__majUpC, MAX = 6;
+  if (C[key]) return C[key];
+  const out = { repo: ref.repo, url: ref.url, v: ref.v, items: [], more: 0, err: '' };
+  const body = async tag => {
+    const r = await window.__majGH.fetch('https://api.github.com/repos/' + ref.repo + '/releases/tags/' + encodeURIComponent(tag));
+    if (!r.ok) throw new Error('GitHub ' + r.status);
+    return r.json();
+  };
+  return (C[key] = (async () => {
+    try {
+      if (ref.tag) {
+        const j = await body(ref.tag);
+        out.items = [{ v: ref.v, tag: ref.tag, at: 0, body: String(j.body || ''), pre: false }];
+        return out;
+      }
+      let its = [];
+      for (const per of [30, 100]) {
+        const g = await window.__majMkt.gh(ref.repo, per);
+        its = window.__majUpPick(g.list, inst, ref.v);
+        if (its.some(x => x.same) || g.list.length < per) break;
+      }
+      out.more = Math.max(0, its.length - MAX);
+      out.items = its.slice(0, MAX);
+      /* la liste ne garde que le début des notes récentes : on relit la version entière si besoin */
+      for (const x of out.items) if (!x.body || x.body.length >= 3000) { try { x.body = String((await body(x.tag)).body || '') || x.body; } catch (e) { x.cut = true; } }
+    } catch (e) { out.err = window.__majErr(e); delete C[key]; }
+    return out;
+  })());
+};
+/* texte Markdown (traduction, alertes) */
+window.__majUpText = u => (!u || !u.items ? '' : u.items.filter(x => x.body).map(x => '## ' + x.tag + '\n\n' + x.body).join('\n\n'));
+window.__majUpHtml = u => {
+  if (!u) return '';
+  const E = window.__majE, sm = 'font-size:10.5px;color:var(--secondary-text-color)';
+  const A = (h, t) => '<a href="' + E(h) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;overflow-wrap:anywhere">' + E(t) + '</a>';
+  const top = '<div style="display:flex;align-items:flex-start;gap:5px;margin-top:10px;padding-top:7px;border-top:1px dashed color-mix(in srgb, var(--primary-text-color) 22%, transparent);' + sm + '"><ha-icon icon="mdi:source-branch" style="flex:none;--mdc-icon-size:13px;width:13px;height:13px;margin-top:1px"></ha-icon><span style="min-width:0;flex:1">';
+  const wrap = t => '<div data-up>' + top + t;
+  if (u.loading) return wrap('Lecture du changelog d’origine (' + E(u.repo) + ')…</span></div></div>');
+  if (u.err) return wrap('Changelog d’origine non lu (' + E(u.err) + ') : ' + A(u.url, u.repo) + '</span></div></div>');
+  const has = u.items.filter(x => x.body);
+  if (!has.length) return wrap('Changelog d’origine introuvable pour la version ' + E(u.v) + ' : ' + A(u.url, u.repo) + '</span></div></div>');
+  return wrap('Changelog d’origine, repris de ' + A(u.url, u.repo) + '</span></div>' + has.map(x => {
+    const d = x.at ? new Date(x.at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '', lk = 'https://github.com/' + u.repo + '/releases/tag/' + encodeURIComponent(x.tag);
+    return '<div style="margin-top:6px"><div style="font-size:11px;font-weight:800;color:var(--secondary-text-color)">' + A(lk, x.tag) + '<span style="font-weight:600">' + (d ? ' · ' + d : '') + (x.pre ? ' · pré-version' : '') + '</span></div>' + window.__majMd(x.body) + (x.cut ? '<div style="' + sm + '">Suite sur GitHub.</div>' : '') + '</div>';
+  }).join('') + (u.more ? '<div style="margin-top:6px;' + sm + '">+ ' + u.more + ' version' + (u.more > 1 ? 's' : '') + ' plus ancienne' + (u.more > 1 ? 's' : '') + ' : ' + A(u.url, 'voir sur GitHub') + '</div>' : '') + '</div>');
+};
+window.__majOwnRepo = url => { const m = /github[.]com[/]([\w.-]+[/][\w.-]+)/i.exec(String(url || '')); return m ? m[1] : ''; };
+
 /* Prérequis annoncés dans un changelog : version minimale de Home Assistant, autre composant ou application,
    version minimale d'un autre composant. Ne lit que les lignes qui contiennent un mot « exigence ». */
 window.__majReqs = text => {
@@ -1290,10 +1381,11 @@ const build = (variables, hass) => {
     } else if (a === 'tr' || a === 'trsw') {
       const ne = NOTES[id];
       if (!ne) return;
+      const upT = v.show_upstream !== false ? window.__majUpText(ne.up) : '';
       const refreshN = () => deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); });
       if (a === 'trsw') { ne.showTr = !ne.showTr; refreshN(); return; }
-      const ai = el.getAttribute('data-ai'), lang = window.__majTrLang(), srcT = ne.showAll && ne.full != null ? ne.full : ne.text;
-      const aiN = (window.__majAiList().filter(x => x.id === ai)[0] || { name: ai }).name, ck = lang + '_' + ai + '_' + ne.key + (ne.showAll ? '_all' : '');
+      const ai = el.getAttribute('data-ai'), lang = window.__majTrLang(), srcT = (ne.showAll && ne.full != null ? ne.full : ne.text) + (upT ? '\n\n' + upT : '');
+      const aiN = (window.__majAiList().filter(x => x.id === ai)[0] || { name: ai }).name, ck = lang + '_' + ai + '_' + ne.key + (ne.showAll ? '_all' : '') + (upT ? '_up' : '');
       const hit = window.__majTrCache.get(ck);
       if (hit && hit.text) { ne.tr = { text: hit.text, ai: ai, name: aiN }; ne.showTr = true; refreshN(); return; }
       if (!window.confirm('Envoyer ce changelog à « ' + aiN + ' » pour le traduire (' + lang + ') ? Le texte part chez le fournisseur de cette IA et peut consommer ton quota.')) return;
@@ -1419,7 +1511,7 @@ const build = (variables, hass) => {
       else if (ais.length) trRow = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px"><span style="font-size:10.5px;color:var(--secondary-text-color)">Traduire avec</span>${ais.map(x => trBtn('tr', x.name, 'data-ai="' + esc(x.id) + '"')).join('')}${tr.text ? trBtn('trsw', 'Voir la dernière traduction') : ''}${tr.err ? `<span style="flex:1 0 100%;font-size:10.5px;color:var(--error-color)">Traduction impossible : ${esc(tr.err)}</span>` : ''}</div>`;
     }
     if (e.showTr && tr.text) return cutB + trRow + window.__majMd(tr.text);
-    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`);
+    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`) + (v.show_upstream !== false ? window.__majUpHtml(e.up) : '');
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -1431,11 +1523,19 @@ const build = (variables, hass) => {
   };
   const fetchNotes = (id, ver, inst) => {
     const k = id + '|' + ver;
-    if (NOTES[k]) return NOTES[k];
+    const loadUp = x => {
+      x.up = { loading: true, repo: x.rf.repo, url: x.rf.url, items: [] }; x.upT = Date.now();
+      window.__majUpLoad(x.rf, inst).then(u => { x.up = u; delete ANA[id + '|' + ver + '|' + inst]; if (x.tr && !x.tr.loading) { x.tr = null; x.showTr = false; } x.done(); });
+    };
+    if (NOTES[k]) {
+      const x = NOTES[k];
+      if (x.rf && x.up && x.up.err && Date.now() - x.upT > 600000) loadUp(x); /* nouvel essai après 10 min */
+      return x;
+    }
     const e = (NOTES[k] = { loading: true, text: null, err: null, key: k, id: id });
     const done = () => {
       e.loading = false;
-      const nl = clean(e.text).length;
+      const nl = clean(e.text).length + clean(window.__majUpText(e.up)).length;
       if (!window.__majRT) window.__majRT = setTimeout(() => { window.__majRT = 0; majRefresh(); }, 1200);
       deep(document, '[data-notes="' + id + '"]', []).forEach(x => {
         x.innerHTML = notesHtml(e);
@@ -1447,7 +1547,12 @@ const build = (variables, hass) => {
     };
     try {
       hass.callWS({ type: 'update/release_notes', entity_id: id })
-        .then(r => { e.full = toText(r); e.sl = window.__majSlice(e.full, inst, ver); e.text = e.sl.text; e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r; done(); })
+        .then(r => { e.full = toText(r); e.sl = window.__majSlice(e.full, inst, ver); e.text = e.sl.text; e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r;
+          e.rf = v.show_upstream === false ? null : window.__majUpRef(e.text, inst, ver, window.__majOwnRepo(((hass.states[id] || {}).attributes || {}).release_url));
+          e.done = done;
+          if (e.rf) loadUp(e);
+          done();
+        })
         .catch(x => { e.err = window.__majErr(x); done(); });
     } catch (x) { e.err = String(x); e.loading = false; }
     return e;
@@ -1516,7 +1621,7 @@ const build = (variables, hass) => {
     if (ANA[k] !== undefined) return ANA[k];
     if (!n0 || n0.loading || n0.err) return null;
     const r = { sec: false, hot: false, fix: false, brk: false }, ins = nv0(a.installed_version), vr = /\b[vV]?(\d+[.]\d+(?:[.]\d+){0,2}(?:[-+][0-9A-Za-z.]+)?)\b/g;
-    String(window.__majFr(n0.text || '')).split(String.fromCharCode(10)).forEach(l => {
+    (window.__majFr(n0.text || '') + String.fromCharCode(10) + (n0.up && n0.up.items ? n0.up.items.map(x => window.__majFr(x.body || '')).join(String.fromCharCode(10)) : '')).split(String.fromCharCode(10)).forEach(l => {
       if (window.__majBrkRx.test(l)) r.brk = true;
       const sc0 = SEC_RX.test(l), ht = HOT_RX.test(l), rg0 = REG_RX.test(l);
       if (!sc0 && !ht && !rg0) return;
@@ -1624,7 +1729,7 @@ const build = (variables, hass) => {
     const acts = `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">${manual}${prog || !on || !canInst(s) ? '' : btn('install', id, 'Installer', 'mdi:download', GRN, 'data-mname="' + esc(nm) + '"')}${prog || !on || !(feat & 1) || !(feat & 8) ? '' : btn('installbk', id, 'Sauvegarde + installer', 'mdi:backup-restore', BLU, 'data-mname="' + esc(nm) + '"')}${prog || !on ? '' : btn('skip', id, 'Ignorer', 'spook:package-up-off', GRY)}${pre && !prog && RG[id] && (RG[id].platform === 'marketplace' || RG[id].platform === 'hacs') ? btn('beta0', id, 'Ne plus inclure les pré-versions', 'mdi:flask-off-outline', PUR, 'data-mname="' + esc(nm) + '"') : ''}${btn('info', id, 'Détails', 'mdi:information-outline', BLU)}${navb}${a.release_url ? btn('open', id, 'Notes complètes', 'mdi:open-in-new', BLU, 'data-url="' + esc(a.release_url) + '"') : ''}</div>`;
     const bar = prog && pct !== null ? `<div style="height:5px;border-radius:3px;margin:4px 0 8px;background:color-mix(in srgb, var(--primary-text-color) 8%, transparent)"><div style="width:${pct}%;height:100%;border-radius:3px;background:${BLU}"></div></div>` : '';
     const nk = id + '|' + a.latest_version, ne = NOTES[nk];
-    const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length > 12);
+    const nOpen = OPEN['n:' + id] !== undefined ? OPEN['n:' + id] : !(ne && !ne.loading && clean(ne.text).length + clean(window.__majUpText(ne.up)).length > 12);
     const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
     const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
     const notesBlk = !notes ? '' : big ? `<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog</div><div data-notes="${id}" style="margin-top:4px">${notes}</div></div>` : `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>`;
@@ -1785,7 +1890,7 @@ const build = (variables, hass) => {
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
   if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();
@@ -2747,12 +2852,25 @@ class MajHistoCard extends HTMLElement {
     if (n.none) return '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible pour cette version.</div>';
     const ls = this._clean(n.text);
     if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
-    const e2 = this._esc.bind(this), trKey = 'h:' + n.k, trT = window.__majTrText(trKey);
+    const e2 = this._esc.bind(this), trKey = this._trK(n), trT = window.__majTrText(trKey);
     const bar = n.k && this._c.show_translate !== false ? window.__majTrBar(trKey, (act, ex) => 'data-act="' + act + '" data-k="' + e2(n.k) + '" ' + (ex || '')) : '';
     if (trT) return bar + window.__majMd(trT);
     this._hw = {};
     const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
-    return bar + this._hwHtml() + bodyH;
+    return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up);
+  }
+  _trK(n) { return 'h:' + n.k + (window.__majUpText(n.up) ? ':up' : ''); }
+  /* notes du projet d'origine, lues seulement quand la ligne est ouverte */
+  _loadUp(ev) {
+    const n = this._notes[ev.k];
+    if (!n || n.loading || !n.text || (n.up && !n.up.err) || this._c.show_upstream === false) return;
+    if (n.up && Date.now() - n.upT < 600000) return;
+    const cur = this._hass.states[ev.id], rf = window.__majUpRef(window.__majSlice(n.text, ev.from, ev.to).text, ev.from, ev.to, window.__majOwnRepo(ev.url || (cur && cur.attributes.release_url)));
+    if (!rf) return;
+    n.up = { loading: true, repo: rf.repo, url: rf.url, items: [] }; n.upT = Date.now();
+    const show = () => { const el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (el) el.innerHTML = this._notesHtml(n); };
+    show();
+    window.__majUpLoad(rf, ev.from).then(u => { n.up = u; show(); });
   }
   async _loadNotes(ev) {
     if (this._notes[ev.k]) return;
@@ -2793,16 +2911,16 @@ class MajHistoCard extends HTMLElement {
   _fillNotes(body) {
     body.querySelectorAll('[data-notes]').forEach(el => {
       const k = el.getAttribute('data-notes'), n = this._notes[k];
-      if (n) { el.innerHTML = this._notesHtml(n); return; }
       const ev = (this._ev || []).filter(x => x.k === k)[0];
-      if (ev) { el.innerHTML = this._notesHtml({ loading: true }); this._loadNotes(ev); }
+      if (n) { el.innerHTML = this._notesHtml(n); if (ev) this._loadUp(ev); return; }
+      if (ev) { el.innerHTML = this._notesHtml({ loading: true }); this._loadNotes(ev).then(() => this._loadUp(ev)); }
     });
   }
   _click(ev) {
     const t = ev.target.closest ? ev.target.closest('[data-act]') : null;
     if (!t) return;
     const a = t.getAttribute('data-act'), k = t.getAttribute('data-k');
-    if (a === 'tr' || a === 'trsw') { const n = this._notes[k]; if (n) window.__majTrAct(this._hass, 'h:' + k, a, t.getAttribute('data-ai'), n.text, () => { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el) el.innerHTML = this._notesHtml(n); }); return; }
+    if (a === 'tr' || a === 'trsw') { const n = this._notes[k]; if (n) window.__majTrAct(this._hass, this._trK(n), a, t.getAttribute('data-ai'), n.text + (window.__majUpText(n.up) ? '\n\n' + window.__majUpText(n.up) : ''), () => { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el) el.innerHTML = this._notesHtml(n); }); return; }
     if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
     if (a === 'purge') { this._purge(); return; }
     if (a === 'tog') {
@@ -2950,7 +3068,7 @@ class MajHistoCard extends HTMLElement {
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
   if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();

@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.9.0
+
+### Nouveau
+- **Changelog d'origine** : quand le changelog d'une application renvoie seulement aux versions d'un autre dépôt GitHub (applications alexbelgium), les cartes Mises à jour et Historique affichent aussi les notes de ce projet, pour les versions entre la tienne et la nouvelle, sous une mention discrète avec le lien. Les alertes sécurité, correctif urgent et rupture en tiennent compte, la traduction aussi. Option `show_upstream` (activée par défaut).
+
 ## 1.8.1
 
 ### Nouveau
