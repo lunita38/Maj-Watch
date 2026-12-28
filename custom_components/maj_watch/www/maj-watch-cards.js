@@ -3064,14 +3064,37 @@ class MajHistoCard extends HTMLElement {
     return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up);
   }
   _dkRef(x) {
-    const l = window.__majDock.links(window.__majDock.image(this._hass, x.id));
-    return !x.ha && l.repo && window.__majVn(x.to) ? { repo: l.repo, v: String(x.to), tag: '', url: 'https://github.com/' + l.repo + '/releases' } : null;
+    const l = window.__majDock.links(window.__majDock.image(this._hass, x.id)), r = (this._dkX || {})[x.id] || {}, repo = l.repo || r.repo, v = /^[vV]?\d+[.]\d+/.test(String(x.to)) ? String(x.to) : r.v;
+    return !x.ha && repo && window.__majVn(v) ? { repo: repo, v: v, tag: '', url: 'https://github.com/' + repo + '/releases' } : null;
+  }
+  /* repli : dépôt = lien GitHub des notes de Dockhand ; version cible = dernière release quand Dockhand ne donne qu'une empreinte */
+  async _dkResolve(ev) {
+    this._dkX = this._dkX || {};
+    if (this._dkX[ev.id] || ev.ha || this._c.show_upstream === false) return;
+    const x = (this._dkX[ev.id] = {});
+    try {
+      let repo = window.__majDock.links(window.__majDock.image(this._hass, ev.id)).repo;
+      if (!repo) {
+        const r = await this._hass.callWS({ type: 'update/release_notes', entity_id: ev.id });
+        const txt = typeof r === 'string' ? r : (r && (r.release_notes || r.notes) ? String(r.release_notes || r.notes) : '');
+        const m = /https?:[/][/]github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/](?:releases|tags)\b|[\s)\]>"',;]|$)/i.exec(txt);
+        if (m) repo = m[1];
+      }
+      if (!repo) return;
+      x.repo = repo;
+      if (!/^[vV]?\d+[.]\d+/.test(String(ev.to))) {
+        const g = await window.__majMkt.gh(repo, 30), last = g.list.filter(z => !z.pre && window.__majVn(z.tag))[0];
+        if (last) x.v = last.tag;
+      }
+    } catch (e) { delete this._dkX[ev.id]; return; }
+    const n = this._notes[ev.k], el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]');
+    if (n && el) { n.up = null; el.innerHTML = this._notesHtml(n); this._loadUp(ev); }
   }
   _dkNotes(n) {
     const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>', e = this._esc.bind(this);
     if (x.ha) return t('Le changelog est celui de l’élément dans Home Assistant.');
     if (this._c.show_upstream === false) return t('Lecture du changelog du projet désactivée dans les options de la carte.');
-    if (!window.__majVn(x.to)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.');
+    if (!/^[vV]?\d+[.]\d+/.test(String(x.to)) && !this._dkRef(x)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.');
     if (!u && !this._dkRef(x)) return t('Projet d’origine inconnu pour cette image.');
     if (u && /GitHub 404/.test(u.err || '')) return t('Projet d’origine non retrouvé sur GitHub.');
     const key = this._trK(n), has = !!window.__majUpText(u), trT = has && window.__majTrText(key);
@@ -3095,7 +3118,7 @@ class MajHistoCard extends HTMLElement {
     if (this._notes[ev.k]) return;
     const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url, k: ev.k });
     const h = this._hass;
-    if (ev.dock) { n.loading = false; n.dk = ev; return; }
+    if (ev.dock) { n.loading = false; n.dk = ev; this._dkResolve(ev); return; }
     const st = (this._nst || {})[ev.k];
     if (st) {
       n.text = st.x || ''; n.loading = false; n.none = !n.text;
