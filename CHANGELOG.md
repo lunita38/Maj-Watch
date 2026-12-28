@@ -3,6 +3,7 @@
 ## À venir
 
 ### Corrigé
+- **Vue qui ralentit ou se fige à des endroits aléatoires** : la carte Mises à jour lançait en même temps des centaines de lectures de changelogs (une par mise à jour, dont tous tes conteneurs Dockhand) et, à chaque réponse, parcourait tout l'écran de Home Assistant. Elle ne fait plus que 3 lectures à la fois, ne parcourt plus que ses propres cartes et se redessine moins souvent.
 - **Carte Historique vide avec le diagnostic de la 1.10.3** : le diagnostic écrivait dans le navigateur à chaque appel de fonction, ce qui ralentit énormément un téléphone (des centaines d'appels par rendu). Les fonctions très appelées n'écrivent plus qu'au plus toutes les 150 ms.
 
 ## 1.10.3
