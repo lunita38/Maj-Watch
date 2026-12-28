@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.10.2
+## Dernière version : 1.10.3
 
-- **Correctif : la vue ne se fige plus quand on touche une carte MAJ Watch.** La détection des paires application + intégration et la recherche des entités des conteneurs Dockhand sont beaucoup plus rapides.
+- **Diagnostic de blocage (Historique)** : si la vue se fige, un bandeau rouge sous la carte Historique indique, après relance de l'application, dans quelle fonction le blocage a eu lieu.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
