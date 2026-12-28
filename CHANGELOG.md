@@ -1,6 +1,6 @@
 # Journal des versions
 
-## À venir
+## 1.10.5
 
 ### Corrigé
 - **Historique : plus de blocage au chargement (cause trouvée et reproduite)** : pour chaque ligne, la carte recalculait les paires application + intégration pour toutes les autres lignes (calcul au carré). Avec tes ~80 conteneurs Dockhand dont les versions alternent, la page ne répondait plus. Les paires sont maintenant calculées une seule fois par rendu.
