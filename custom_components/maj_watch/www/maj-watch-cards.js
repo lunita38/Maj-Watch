@@ -1118,7 +1118,7 @@ class MajHeaderCard extends HTMLElement {
     let np = null, dep = null, urg = 0, ev = null, man = 0, aut = 0, sus = 0;
     try { if (pe && pe._items) np = pe._items().length; } catch (er) { }
     try { if (de && de._data && de._items) { const it = de._items(); dep = it.length; urg = it.filter(g => de._urg(g).l === 'Urgent').length; } } catch (er) { }
-    try { if (he && Array.isArray(he._ev)) { ev = he._ev.length; aut = he._ev.filter(x => x.auto).length; man = he._ev.filter(x => !x.dock && !x.fail && !x.auto).length; sus = he._ev.filter(x => he._flags(x).some(f => f[2])).length; } } catch (er) { }
+    try { if (he && Array.isArray(he._ev)) { ev = he._ev.filter(x => !x.sch).length; aut = he._ev.filter(x => x.auto).length; man = he._ev.filter(x => he._isMan(x)).length; sus = he._ev.filter(x => he._flags(x).some(f => f[2])).length; } } catch (er) { }
     const sc = pe && pe._scanning ? (pe._prog ? pe._prog.i + '/' + pe._prog.n : '…') : '';
     const tile = (tag, c, icn, label, big, chips) => '<div data-act="go" data-t="' + tag + '" style="cursor:pointer;user-select:none;touch-action:manipulation;min-width:0;padding:8px 10px;border-radius:12px;border-left:4px solid ' + c + ';background:color-mix(in srgb, ' + c + ' 10%, transparent)"><div style="display:flex;align-items:center;gap:6px">' + circ(c, icn, 22) + '<span style="flex:1;min-width:0;font-size:10.5px;font-weight:800;letter-spacing:.2px;text-transform:uppercase;color:var(--secondary-text-color);line-height:1.15;overflow-wrap:anywhere">' + e(label) + '</span><span style="font-size:24px;font-weight:800;line-height:1;color:' + mx(c) + '">' + big + '</span></div><div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:17px">' + chips.filter(z => z).join('') + '</div></div>';
     const t1 = tile('maj-updates-card', S.n ? MH.AMB : MH.GRN, S.n ? 'mdi:package-up' : 'mdi:check-circle-outline', 'En attente', S.n, S.n ? [S.maj ? chip(S.maj + ' maj.', MH.RED) : '', S.sec ? chip(S.sec + ' sécu', MH.RED) : '', S.pre ? chip(S.pre + ' pré', MH.PUR) : '', S.auto ? chip(S.auto + ' auto', MH.TEAL) : ''] : [chip('à jour', MH.GRN)]);
@@ -2676,6 +2676,34 @@ window.__majDock = {
     else if (reg === 'docker.io') { if (p.length === 2) { out.repo = p[0] + '/' + (ls ? 'docker-' : '') + p[1]; out.page = 'https://hub.docker.com/r/' + p.join('/'); } else if (p.length === 1) out.page = 'https://hub.docker.com/_/' + p[0]; }
     return out;
   },
+  /* planifications de mise à jour : un conteneur (container_update) ou tout le serveur (env_update_check) */
+  plans: h => {
+    const E = h.entities || {}, box = {}, nx = {}, out = [];
+    Object.keys(E).forEach(id => {
+      const x = E[id];
+      if (x.platform !== 'dockhand' || !x.device_id) return;
+      if (x.translation_key === 'next_run') nx[x.device_id] = id;
+      else if (x.translation_key === 'last_status') out.push({ id: id, dv: x.device_id });
+      else if (id.indexOf('update.') === 0) { const i = window.__majDock.info(h, id); box[i.srv + '|' + i.name] = id; }
+    });
+    return out.map(o => {
+      const d = (h.devices || {})[o.dv] || {}, a = (h.states[o.id] || {}).attributes || {}, full = String(d.name || '');
+      const m = ((d.identifiers || [])[0] || []).map(z => /_schedule_\d+_(\w+)$/.exec(String(z))).filter(z => z)[0];
+      const srv = String(a.environment || full.split(/\s+[–—-]\s+/)[0] || ''), name = (/:\s*(.+)$/.exec(full) || [])[1] || full;
+      return { id: o.id, next: nx[o.dv] || '', type: m ? m[1] : String(a.schedule_type || ''), srv: srv, name: name, box: box[srv + '|' + name] || '', url: d.configuration_url || '', runs: [] };
+    }).filter(o => o.type === 'container_update' || o.type === 'env_update_check');
+  },
+  /* passages terminés d'une planification, du plus ancien au plus récent */
+  runs: rows => {
+    const by = {};
+    let a = {};
+    (rows || []).slice().sort((x, y) => (x.lu || 0) - (y.lu || 0)).forEach(s => {
+      if (s.a) a = s.a;
+      const t = Date.parse(a.triggered_at);
+      if (!isNaN(t) && /^(success|failed|error|skipped|warning)$/.test(s.s)) by[t] = { t: t, s: s.s, ko: s.s === 'failed' || s.s === 'error', ms: Number(a.duration_ms) || 0, err: String(a.error_message || ''), cron: a.triggered_by !== 'manual' };
+    });
+    return Object.keys(by).map(k => by[k]).sort((x, y) => x.t - y.t);
+  },
   /* ce que Docker a fait autour d'une mise à jour, d'après l'entité « Événement Docker » */
   around: (rows, t) => {
     const seen = {}, all = [];
@@ -2684,7 +2712,9 @@ window.__majDock = {
     const sts = w.filter(x => is(x, ['start', 'restart'])), st = sts.sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
     const stops = st ? w.filter(x => is(x, ['stop', 'die', 'kill']) && x.t <= st.t && st.t - x.t < 600000) : [];
     const hl = st ? w.filter(x => is(x, ['health_status_healthy', 'health_status_unhealthy']) && x.t >= st.t) : [], ok = hl.filter(x => x.k === 'health_status_healthy')[0];
-    return { known: all.length > 0, moved: !!st || w.some(x => x.k === 'update'), down: stops.length ? st.t - stops[0].t : null, health: ok ? 'ok' : (hl.length ? 'ko' : ''), after: ok ? ok.t - st.t : null };
+    /* dernier arrêt connu après la mise à jour */
+    const end = all.filter(x => is(x, ['stop', 'die', 'oom']) && x.t > (st ? st.t : t)).sort((a, b) => b.t - a.t)[0];
+    return { known: all.length > 0, moved: !!st || w.some(x => x.k === 'update'), down: stops.length ? st.t - stops[0].t : null, health: ok ? 'ok' : (hl.length ? 'ko' : ''), after: ok ? ok.t - st.t : null, at: st ? st.t : null, end: end ? { t: end.t, asked: all.some(x => x.k === 'stop' && Math.abs(x.t - end.t) < 60000), oom: all.some(x => x.k === 'oom' && Math.abs(x.t - end.t) < 60000) } : null };
   }
 };
 
@@ -2782,7 +2812,7 @@ class MajHistoCard extends HTMLElement {
           ev.push(e0);
         });
       });
-      ev = await this._dockMerge(h, ev, now);
+      ev = await this._dockSched(h, await this._dockMerge(h, ev, now), st.getTime(), now);
       ev.sort((x, y) => y.t - x.t);
       this._ev = ev; this._err = null;
     } catch (e) { this._err = window.__majErr(e); if (!this._ev) this._ev = []; }
@@ -2821,6 +2851,45 @@ class MajHistoCard extends HTMLElement {
     Object.keys(by).forEach(k => by[k].forEach(x => { x.n = by[k].length; }));
     return out;
   }
+  /* planifications Dockhand : ajoute les passages ratés et dit si une mise à jour vient d'un passage */
+  async _dockSched(h, ev, from, now) {
+    const D = window.__majDock, P = D.plans(h), M = 60000;
+    this._plan = P;
+    if (!P.length) return ev;
+    let res = {};
+    try { res = (await h.callWS({ type: 'history/history_during_period', start_time: new Date(from).toISOString(), end_time: new Date(now).toISOString(), entity_ids: P.map(p => p.id), include_start_time_state: true, significant_changes_only: false, minimal_response: false, no_attributes: false })) || {}; } catch (e) { res = {}; }
+    const out = ev.slice();
+    P.forEach(p => {
+      const live = h.states[p.id];
+      p.runs = D.runs((res[p.id] || []).concat(live ? [{ s: live.state, a: live.attributes, lu: now / 1000 }] : []));
+      /* échecs identiques qui se suivent : une seule ligne, à l'heure du dernier */
+      const sets = [];
+      let cur = null;
+      p.runs.filter(z => z.t >= from).forEach(z => { if (!z.ko) { cur = null; return; } if (cur && cur[0].err === z.err) cur.push(z); else sets.push(cur = [z]); });
+      sets.forEach(l => {
+        const z = l[l.length - 1], gone = p.type === 'container_update' && !p.box && /not found/i.test(z.err);
+        out.push({ dock: true, sch: p, fail: true, gone: gone, tries: l.length, first: l[0].t, err: /^container not found$/i.test(z.err) ? 'conteneur introuvable' : z.err || 'erreur non précisée', ms: z.ms, last: z === p.runs[p.runs.length - 1], app: false, auto: false, id: p.box || p.id, name: p.type === 'env_update_check' ? 'Vérification du serveur ' + p.srv : p.name, from: '', to: '', t: z.t, url: '', back: false, n: 0, k: p.id + '|ko|' + Math.round(z.t / 1000), after: null, unav: null, boot: null, alerts: [], latest: '', srv: p.srv, ha: '', slug: '' });
+      });
+    });
+    out.filter(x => x.dock && !x.fail && !x.ha).forEach(x => {
+      const at = (x.dx && x.dx.at) || x.t, mine = P.filter(p => p.srv === x.srv && (p.type === 'env_update_check' || p.box === x.id));
+      let run = null;
+      mine.forEach(p => p.runs.forEach(z => { if (!z.ko && !(z.s === 'skipped' && p.box) && at >= z.t - M && at <= z.t + z.ms + 10 * M && (!run || p.box)) run = z; }));
+      x.run = run;
+      x.by = run ? (run.cron ? 'aut' : 'man') : (P.some(p => p.srv === x.srv && p.runs.some(z => z.t <= at)) ? 'man' : '');
+      x.auto = x.by === 'aut';
+    });
+    return out;
+  }
+  _isMan(x) { return !x.fail && !x.auto && (!x.dock || x.by === 'man'); }
+  /* dernière mise à jour d'un conteneur aujourd'hui arrêté */
+  _stopped(x) {
+    if (!x.dock || x.fail || x.nth !== x.n || !this._hass) return null;
+    const s = this._hass.states[window.__majDock.sib(this._hass, x.id, 'state')];
+    if (!s || !/^(exited|dead)$/.test(s.state)) return null;
+    const c = (s.attributes || {}).exit_code, end = (x.dx || {}).end, code = c === null || c === undefined ? null : Number(c);
+    return { code: code, t: end ? end.t : null, asked: !!(end && end.asked), oom: !!(end && end.oom), bad: s.state === 'dead' || !!(end && end.oom) || (!(end && end.asked) && code !== null && code !== 0 && code !== 143) };
+  }
   _cmp(f, t) {
     const p = x => { const q = String(x == null ? '' : x).trim(); if (!/^[vV]?[0-9]+([.][0-9]+)*([-+][^ ]*)?$/.test(q)) return null; return q.replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map(Number); };
     const a = p(f), b = p(t);
@@ -2829,8 +2898,13 @@ class MajHistoCard extends HTMLElement {
     return 0;
   }
   _flags(x) {
+    const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)';
+    if (x.sch) return (x.tries > 1 ? [[x.tries + ' essais de suite', x.gone ? AMB : RED, !x.gone, 'La même erreur s’est répétée à chaque passage.']] : []).concat(x.gone ? [['Planification à supprimer', AMB, false, 'Ce conteneur n’existe plus sur le serveur. Si c’est voulu, supprime sa planification dans Dockhand et les échecs s’arrêteront.']] : x.tries > 1 ? [] : [['Mise à jour ratée', RED, true, 'Dockhand a essayé de mettre à jour ce conteneur et n’y est pas arrivé.']]);
     const r0 = this._flags0(x);
-    return x.dock ? r0.filter(f => f[0].charAt(0) !== '×').map(f => [f[0], 'hsl(220, 10%, 55%)', false, f[3]]) : r0;
+    if (!x.dock) return r0;
+    const z = this._stopped(x), when = z && z.t ? new Date(z.t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    return (z ? [[z.bad ? 'Arrêté depuis, en erreur' : 'Arrêté depuis', z.bad ? RED : GRY, z.bad, 'Le conteneur ne tourne plus' + (when ? ' depuis le ' + when : '') + '. ' + (z.oom ? 'Il a manqué de mémoire.' : z.asked ? 'L’arrêt a été demandé.' : z.bad ? 'Il s’est arrêté tout seul' + (z.code === null ? '.' : ', code d’erreur ' + z.code + '.') : 'Arrêt normal.')]] : [])
+      .concat(r0.filter(f => f[0].charAt(0) !== '×').map(f => [f[0], GRY, false, f[3]]));
   }
   _flags0(x) {
     const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)', BLU = 'hsl(205, 85%, 55%)';
@@ -3099,7 +3173,7 @@ class MajHistoCard extends HTMLElement {
   _elKey(x) { const P = this._hass ? window.__majPairs(this._hass) : { PRIM: {} }; return !x.dock && P.PRIM[x.id] ? P.PRIM[x.id] : x.id; }
   _elements(evs) {
     const m = {};
-    evs.forEach(x => { const k = this._elKey(x), o = (m[k] = m[k] || { k: k, n: x.name, c: 0, hay: '' }); if (x.id === k) o.n = x.name; o.c++; o.hay += ' ' + this._norm(x.name + ' ' + x.id.replace(/^update[.]/, '') + (x.seen ? ' ' + x.seen.name : '')); });
+    evs.forEach(x => { const k = this._elKey(x), o = (m[k] = m[k] || { k: k, n: x.name, c: 0, hay: '' }); if (x.id === k) o.n = x.name; o.c++; o.hay += ' ' + this._norm(x.name + ' ' + (x.sch ? '' : x.id.replace(/^update[.]/, '')) + (x.seen ? ' ' + x.seen.name : '')); });
     return m;
   }
   /* éléments retenus par la recherche ou le choix en cours ; null = tous */
@@ -3146,15 +3220,30 @@ class MajHistoCard extends HTMLElement {
     const isSus = x => this._flags(x).some(f => f[2]);
     const isFxi = x => this._flags(x).some(f => /^(Corrige |Faille de |Corrigée par )/.test(f[0]));
     const isFxu = x => this._flags(x).some(f => f[0] === 'Faille évitée' || f[0] === 'Bug évité');
-    const pred = { all: () => true, pin: x => window.__majPinned(x.id, x.url), maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => !x.dock && !x.fail && !x.auto }[F] || (() => true);
+    const pred = { all: () => true, pin: x => window.__majPinned(x.id, x.url), maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => this._isMan(x), err: x => x.fail }[F] || (() => true);
     const grps = this._group(evs || []), nPairs = grps.filter(g => g.length > 1).length;
     const vis = grps.filter(g => g.some(pred));
     const ents = {}; (evs || []).forEach(x => { if (!x.dock && !x.fail && x.n >= 2) ents[x.id] = 1; });
-    const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = (evs || []).filter(x => !x.dock && x.fail).length, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
-    const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => !x.dock && !x.fail && !x.auto).length };
+    const cntErr = (evs || []).filter(x => x.fail).length, nI = n - cntErr, nIAll = (all || []).filter(x => !x.fail).length, nDk = (evs || []).filter(x => x.dock && !x.fail).length, plan = !found && this._plan || [];
+    const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = cntErr, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
+    const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => this._isMan(x)).length, err: (evs || []).filter(x => x.fail).length };
     const sum = [nPairs ? nPairs + ' paire' + (nPairs > 1 ? 's' : '') + ' regroupée' + (nPairs > 1 ? 's' : '') : '', cnt.pin ? cnt.pin + ' épinglée' + (cnt.pin > 1 ? 's' : '') : '', nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
-    const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk ? [['dk', 'Dockhand']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
-    const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (found ? n + ' sur ' + nAll + ' installée' + (nAll > 1 ? 's' : '') + ' : ' + (this._el ? e(this._el.n) : 'recherche « ' + e(this._q.trim()) + ' »') : n ? n + ' installée' + (n > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || cnt.dk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', cnt.dk ? cnt.dk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (n ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + n + '</span>' : '') + '</div>';
+    const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk || plan.length ? [['dk', 'Dockhand']] : []).concat(cnt.err ? [['err', 'Échecs']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
+    const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (found ? nI + ' sur ' + nIAll + ' installée' + (nIAll > 1 ? 's' : '') + ' : ' + (this._el ? e(this._el.n) : 'recherche « ' + e(this._q.trim()) + ' »') : nI ? nI + ' installée' + (nI > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || nDk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', nDk ? nDk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (nI ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + nI + '</span>' : '') + '</div>';
+    /* filtre Dockhand : prochain passage planifié et résultat du dernier, par serveur */
+    const nextOf = p => { const s = this._hass.states[p.next], t = s ? Date.parse(s.state) : NaN; return !isNaN(t) && t > Date.now() && (s.attributes || {}).enabled !== false ? t : null; };
+    const whenOf = t => { const d = new Date(t), q = Math.round((new Date(t).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86400000); return ({ '-1': 'hier', 0: 'aujourd’hui', 1: 'demain' }[q] || d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' })) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); };
+    const infoRow = (k, v2, c) => v2 ? '<div style="display:flex;gap:8px;padding:1px 0;font-size:11.5px"><span style="flex:none;width:92px;color:var(--secondary-text-color)">' + k + '</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-weight:700;color:' + (c ? mixC(c) : 'var(--primary-text-color)') + '">' + v2 + '</span></div>' : '';
+    const planBox = () => plan.map(p => p.srv).filter((z, i, l) => l.indexOf(z) === i).map(srv => {
+      const DKC = 'hsl(188, 75%, 36%)', mine = plan.filter(p => p.srv === srv), one = mine.filter(p => p.type === 'container_update'), env = mine.filter(p => p.type === 'env_update_check')[0], min = l => { const t = l.map(nextOf).filter(z => z); return t.length ? Math.min.apply(null, t) : null; };
+      const lr = p => p.runs[p.runs.length - 1], top = Math.max.apply(null, one.map(p => (lr(p) || { t: 0 }).t).concat([0])), pass = one.filter(p => lr(p) && top - lr(p).t < 3600000), cn = f => pass.filter(p => f(lr(p))), ko = cn(z => z.ko), up = cn(z => z.s === 'success'), wa = cn(z => z.s === 'warning'), sk = cn(z => z.s === 'skipped'), nx = min(one), on = one.filter(nextOf).length, el = env && lr(env), en = env && nextOf(env), pl = (q, w) => q + ' ' + w + (q > 1 ? 's' : '');
+      return '<div style="margin-top:10px;padding:7px 10px;border-radius:10px;background:color-mix(in srgb, ' + DKC + ' 10%, transparent)"><div style="display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:' + mixC(DKC) + '">' + ic('mdi:calendar-clock', 14) + 'Mises à jour planifiées · serveur ' + e(srv) + '</div>'
+        + infoRow('Prochain', nx ? whenOf(nx) + ' · ' + pl(on, 'conteneur') : one.length ? 'aucun passage prévu' : '')
+        + infoRow('Dernier', top ? whenOf(top) : '')
+        + infoRow('Résultat', [up.length ? pl(up.length, 'réussie') : '', sk.length ? sk.length + ' sans mise à jour' : '', wa.length ? wa.length + ' avec avertissement' : ''].filter(z => z).join(', '))
+        + infoRow('Échecs', ko.map(p => e(p.name)).join(', '), RED)
+        + infoRow('Vérif. serveur', env ? [el ? (el.ko ? 'ratée ' : 'faite ') + whenOf(el.t) : '', en ? 'prochaine ' + whenOf(en) : ''].filter(z => z).join(', ') : '', el && el.ko ? RED : '') + '</div>';
+    }).join('');
     let body = '';
     if (found && !n) body += '<div style="margin-top:10px;font-size:12px;color:var(--secondary-text-color)">' + (this._el ? 'Aucune mise à jour de cet élément' : 'Aucun élément de ce nom mis à jour') + ' sur les ' + this._c.days + ' derniers jours.</div>';
     if (this._err) body += '<div style="margin-top:6px;font-size:11px;color:var(--error-color)">Erreur de lecture de l’historique : ' + e(this._err) + '</div>';
@@ -3167,9 +3256,10 @@ class MajHistoCard extends HTMLElement {
     const small = t => 'font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)';
     const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 1) return 'à l’instant'; if (m < 60) return 'il y a ' + m + ' min'; const hh = Math.floor(m / 60); if (hh < 24) return 'il y a ' + hh + ' h'; return 'il y a ' + Math.floor(hh / 24) + ' j'; };
     const dayN = t => { const q = new Date(t); q.setHours(0, 0, 0, 0); return Math.round((today - q) / 86400000); };
-    const MODES = { man: ['Installée à la main', 'mdi:account', BLU], aut: ['Installée automatiquement par Update Manager', 'mdi:robot', 'hsl(280, 60%, 55%)'], dk: ['Conteneur suivi par Dockhand', 'mdi:docker', 'hsl(188, 75%, 36%)'] };
+    const MODES = { man: ['Installée à la main', 'mdi:account', BLU], aut: ['Installée automatiquement', 'mdi:robot', 'hsl(280, 60%, 55%)'], dk: ['Conteneur suivi par Dockhand', 'mdi:docker', 'hsl(188, 75%, 36%)'] };
     const mBall = (m, st) => '<span role="img" aria-label="' + e(MODES[m][0]) + '" style="' + st + 'width:22px;height:22px;border-radius:50%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;background:' + MODES[m][2] + ';box-shadow:0 0 0 2px var(--card-background-color)">' + ic(MODES[m][1], 15) + '</span>';
     let lastDay = '', prevN = null;
+    if (F === 'dk' && plan.length) body += planBox();
     if (n || evs !== null) {
       body += '<div style="position:relative;padding:12px 0 2px 26px;min-height:18px">' + seg(0, false, 'bottom') + dot(BLU, '13px', true) + '<span style="' + small() + '">Maintenant</span></div>';
     }
@@ -3182,17 +3272,18 @@ class MajHistoCard extends HTMLElement {
       const ST = { running: 'en marche', exited: 'arrêté', paused: 'en pause', restarting: 'redémarre', created: 'créé, pas démarré', removing: 'en suppression', dead: 'bloqué' }, HE = { healthy: 'en bonne santé', unhealthy: 'en mauvaise santé', starting: 'démarrage' };
       const now = [st && ST[st.state], he && HE[he.state]].filter(z => z).join(', '), pend = x.dock && (S[o.id] || {}).state === 'on', rg = (this._hass.entities || {})[o.id], dv = rg && (this._hass.devices || {})[rg.device_id], page = D.links(img).page;
       const hhmm = new Date(o.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }), day = dayN(o.t) === dayN(x.t) ? '' : ' le ' + new Date(o.t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
-      const row = (k, v2, c) => v2 ? '<div style="display:flex;gap:8px;padding:1px 0;font-size:11.5px"><span style="flex:none;width:92px;color:var(--secondary-text-color)">' + k + '</span><span style="min-width:0;flex:1;overflow-wrap:anywhere;font-weight:700;color:' + (c ? mixC(c) : 'var(--primary-text-color)') + '">' + v2 + '</span></div>' : '';
+      const row = infoRow, pl = x.dock ? x.sch || (this._plan || []).filter(p => p.box === x.id)[0] : null, pn = pl && nextOf(pl);
       const intro = !x.dock ? 'Dockhand a aussi vu cette mise à jour' + day + ' à ' + hhmm + ', mais ne l’a pas faite : c’est Home Assistant qui l’a installée.' : x.ha ? 'Conteneur de Home Assistant : Dockhand a vu la mise à jour, mais c’est Home Assistant qui l’a faite.' : x.img ? 'Nouvelle image installée sous le même numéro de version.' : '';
       const lk = (u, i2, t2) => u ? '<span data-act="url" data-url="' + e(u) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(MODES.dk[2]) + ';background:color-mix(in srgb, ' + MODES.dk[2] + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + MODES.dk[2] + ' 30%, transparent)">' + ic(i2, 14) + t2 + '</span>' : '';
-      const cu = dv && /^https?:/.test(String(dv.configuration_url || '')) ? dv.configuration_url : '';
+      const cu = [dv && dv.configuration_url, x.sch && x.sch.url].filter(z => /^https?:/.test(String(z || '')))[0] || '';
+      if (x.sch) return '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + MODES.dk[2] + ' 10%, transparent)"><div style="display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:' + mixC(MODES.dk[2]) + '">' + ic('mdi:calendar-clock', 14) + 'Passage planifié</div>' + row('Serveur', e(x.srv)) + row('Erreur', e(x.err), x.gone ? AMB : RED) + (x.tries > 1 ? row('Échoue depuis', whenOf(x.first)) : '') + (x.ms ? row('Durée', dur(x.ms)) : '') + (x.last ? '' : row('Depuis', 'un passage a réussi ou changé d’erreur')) + row('Prochain essai', pn ? whenOf(pn) : '') + (cu ? '<div style="margin-top:6px">' + lk(cu, 'mdi:docker', 'Ouvrir Dockhand') + '</div>' : '') + '</div>';
       return '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + MODES.dk[2] + ' 10%, transparent)"><div style="display:flex;align-items:center;gap:5px;margin-bottom:3px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:' + mixC(MODES.dk[2]) + '">' + ic('mdi:docker', 14) + (x.dock ? 'Conteneur' : 'Aussi vue par Dockhand') + '</div>' + (intro ? '<div style="margin-bottom:3px;font-size:11.5px;color:var(--primary-text-color)">' + intro + '</div>' : '')
         + row('Serveur', e(o.srv)) + (x.dock ? '' : row('Conteneur', e(o.name)) + (String(o.to).replace(/^[vV]/, '') !== String(x.to).replace(/^[vV]/, '') ? row('Version vue', e(o.to)) : ''))
         + row('Image', e(img)) + (x.sha ? row('Empreinte', e(x.sha.slice(0, 19)) + '…') : '')
         + (dx.down === null || dx.down === undefined ? '' : row('Coupure', dur(dx.down)))
         + (dx.health === 'ok' ? row('Au démarrage', 'en bonne santé après ' + dur(dx.after), GRN) : dx.health === 'ko' ? row('Au démarrage', 'en mauvaise santé', RED) : '')
         + row('Maintenant', now, he && he.state === 'unhealthy' || st && /exited|dead/.test(st.state) ? RED : '') + (pend ? row('À venir', 'nouvelle image disponible', AMB) : '')
-        + (x.dock && !x.ha && au && /^(on|off)$/.test(au.state) ? row('Màj auto', au.state === 'on' ? 'activée dans Dockhand' : 'désactivée dans Dockhand') : '')
+        + (x.dock && !x.ha ? row('Installée', x.by === 'aut' ? 'automatiquement, passage de ' + new Date(x.run.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : x.by ? (x.run ? 'par un passage lancé à la main' : 'sans doute à la main, hors planification') : '') + (au && /^(on|off)$/.test(au.state) ? row('Màj auto', (au.state === 'on' ? 'activée' : 'désactivée') + (pn ? ', prochain passage ' + whenOf(pn) : '')) : '') : '')
         + (x.dock && (cu || page) ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + lk(cu, 'mdi:docker', 'Ouvrir Dockhand') + lk(page, 'mdi:open-in-new', 'Page de l’image') + '</div>' : '') + '</div>';
     };
     /* détails d'un élément installé : points d'attention, changelog, lien */
@@ -3228,20 +3319,20 @@ class MajHistoCard extends HTMLElement {
       prevN = dn;
       if (lbl !== lastDay) { lastDay = lbl; body += '<div style="position:relative;padding:10px 0 2px 26px;' + small() + '">' + seg(idx, false) + ring('13px') + e(lbl) + '</div>'; }
       const DK = 'hsl(188, 70%, 42%)', AP = 'hsl(268, 60%, 62%)';
-      const kd = x.dock ? ['DOCKHAND', DK] : (x.fail ? ['ÉCHEC', RED] : KC[pair ? ['maj', 'min', 'pat', 'unk'].filter(z => g.some(y => this._kind(y.from, y.to) === z))[0] : this._kind(x.from, x.to)]), kc = kd[1];
+      const kd = x.sch ? ['ÉCHEC', x.gone ? AMB : RED] : x.dock ? ['DOCKHAND', DK] : (x.fail ? ['ÉCHEC', RED] : KC[pair ? ['maj', 'min', 'pat', 'unk'].filter(z => g.some(y => this._kind(y.from, y.to) === z))[0] : this._kind(x.from, x.to)]), kc = kd[1];
       const cur = this._hass && this._hass.states[x.id];
       const ep = cur && cur.attributes.entity_picture ? String(cur.attributes.entity_picture) : '';
       const src = ep ? (ep.indexOf('/api/brands/') === 0 ? (this._tok ? ep + '?token=' + this._tok : '') : ep) : '';
       const pic = '<span style="position:relative;flex:none;width:28px;height:28px;display:block">' + circ(x.dock ? DK : (x.app ? AP : GRN), x.dock ? 'mdi:docker' : (x.app ? 'mdi:puzzle' : 'mdi:package-down'), 28) + (src ? '<img alt="" src="' + e(src) + '" style="position:absolute;left:0;top:0;width:28px;height:28px;border-radius:8px;object-fit:contain" onerror="this.style.display=\'none\'">' : '') + '</span>';
       const autos = g.filter(y => y.auto).length;
       /* à la main ou automatique : icône posée sur la frise, à la place du point (une par élément si la paire est mixte) */
-      const modes = x.fail || (x.dock && x.ha) ? [] : x.dock ? ['dk'] : (autos && autos < g.length ? pOrd(g).map(y => y.auto ? 'aut' : 'man') : [autos ? 'aut' : 'man']);
+      const modes = x.fail || (x.dock && x.ha) ? [] : x.dock ? [x.by || 'dk'] : (autos && autos < g.length ? pOrd(g).map(y => y.auto ? 'aut' : 'man') : [autos ? 'aut' : 'man']);
       const open = !!this._open[gk];
       const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
       const pinned = g.some(y => window.__majPinned(y.id, y.url)), notes = g.map(y => window.__majNoteFor(y.id, y.url)).filter((z, i, l) => z && l.indexOf(z) === i);
       body += '<div style="position:relative;padding-left:26px;border-bottom:1px solid var(--divider-color)' + (x.dock ? ';background:color-mix(in srgb, ' + DK + ' 8%, transparent);border-radius:0 8px 8px 0' : (x.app && !pair ? ';background:color-mix(in srgb, ' + AP + ' 7%, transparent);border-radius:0 8px 8px 0' : '')) + '">' + seg(idx, false) + (modes.length ? modes.map((m, z) => mBall(m, 'position:absolute;z-index:1;left:-1px;top:' + (9 + z * 26) + 'px;')).join('') : dot(kc, '19px', true))
         + '<div data-act="tog" data-k="' + e(gk) + '" style="cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 0;user-select:none;touch-action:manipulation">' + pic
-        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);' + (pair ? 'line-height:1.35' : 'overflow-wrap:anywhere') + '">' + (pinned ? '<span title="Élément épinglé" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:5px;width:18px;height:18px;border-radius:9px;color:var(--text-primary-color, #fff);background:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:12px;width:12px;height:12px"></ha-icon></span>' : '') + (pair ? window.__majPairName(x.name) : e(x.name)) + '</div>' + (pair ? pOrd(g).map(y => window.__majRoleLine(roleX(y), e(y.from) + ' → <b style="color:' + mixC(KC[this._kind(y.from, y.to)][1]) + '">' + e(y.to) + '</b> <span style="white-space:nowrap;margin-right:4px">' + ic('mdi:clock-outline', 11).replace('display:inline-flex', 'display:inline-flex;vertical-align:-1px') + ' <b style="font-weight:700;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + hrOf(y, x.t) + '</b></span>')).join('') : '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : x.img ? e(x.to) + ' · <b style="color:' + mixC(kc) + '">nouvelle image</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div>') + (!pair && (x.dock || x.app) ? '<div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? (x.ha ? 'Conteneur de Home Assistant' : 'Conteneur Docker') + (x.srv ? ' · serveur ' + e(x.srv) : '') + (x.dx && x.dx.health === 'ko' ? ' · <b style="color:' + mixC(RED) + '">en mauvaise santé après</b>' : '') : 'App') + '</div>' : '') + (g.some(y => y.seen) ? '<div style="display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--secondary-text-color)">' + ic('mdi:docker', 12) + '<span>Aussi vue par Dockhand</span></div>' : '') + notes.map(z => '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(z) + '</div>').join('') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
+        + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);' + (pair ? 'line-height:1.35' : 'overflow-wrap:anywhere') + '">' + (pinned ? '<span title="Élément épinglé" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:5px;width:18px;height:18px;border-radius:9px;color:var(--text-primary-color, #fff);background:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:12px;width:12px;height:12px"></ha-icon></span>' : '') + (pair ? window.__majPairName(x.name) : e(x.name)) + '</div>' + (pair ? pOrd(g).map(y => window.__majRoleLine(roleX(y), e(y.from) + ' → <b style="color:' + mixC(KC[this._kind(y.from, y.to)][1]) + '">' + e(y.to) + '</b> <span style="white-space:nowrap;margin-right:4px">' + ic('mdi:clock-outline', 11).replace('display:inline-flex', 'display:inline-flex;vertical-align:-1px') + ' <b style="font-weight:700;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + hrOf(y, x.t) + '</b></span>')).join('') : '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.sch ? '<b style="white-space:normal;overflow-wrap:anywhere;color:' + mixC(kc) + '">' + e(x.err) + '</b>' : x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : x.img ? e(x.to) + ' · <b style="color:' + mixC(kc) + '">nouvelle image</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div>') + (!pair && (x.dock || x.app) ? '<div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? (x.ha ? 'Conteneur de Home Assistant' : 'Conteneur Docker') + (x.srv ? ' · serveur ' + e(x.srv) : '') + (x.dx && x.dx.health === 'ko' ? ' · <b style="color:' + mixC(RED) + '">en mauvaise santé après</b>' : '') : 'App') + '</div>' : '') + (g.some(y => y.seen) ? '<div style="display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--secondary-text-color)">' + ic('mdi:docker', 12) + '<span>Aussi vue par Dockhand</span></div>' : '') + notes.map(z => '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(z) + '</div>').join('') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
         + '<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div style="font-size:15px;font-weight:800;line-height:1.1;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + time + '</div><div style="font-size:10px;color:var(--secondary-text-color);white-space:nowrap">' + ago(Date.now() - x.t) + '</div><span style="padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span></div>'
         + '<span class="mh-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (open ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
         + '<div data-body="' + e(gk) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px ' + (pair ? '0' : '38px') + '">'
@@ -3256,8 +3347,8 @@ class MajHistoCard extends HTMLElement {
     }
     const nNs = Object.keys(this._nst || {}).length, kb = Math.round(JSON.stringify(this._nst || {}).length / 1024);
     const foot = '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">Mémoire des changelogs : ' + nNs + ' note' + (nNs > 1 ? 's' : '') + ' · ' + kb + ' Ko</span><span data-act="purge" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:4px 12px;border-radius:14px;font-weight:800;color:hsl(6, 85%, 56%);background:color-mix(in srgb, hsl(6, 85%, 56%) 14%, transparent);border:1px solid color-mix(in srgb, hsl(6, 85%, 56%) 30%, transparent)">Purger</span></div>';
-    const leg = [vis.some(g => g.some(x => !x.dock && !x.fail)) ? ['man', 'aut'] : [], vis.some(g => g.some(x => x.dock && !x.ha && !x.fail)) ? ['dk'] : []].reduce((o, l) => o.concat(l), []);
-    const legend = leg.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:var(--secondary-text-color)">' + leg.map(m => '<span style="display:inline-flex;align-items:center;gap:7px">' + mBall(m, 'flex:none;') + { man: 'À la main', aut: 'Automatique (Update Manager)', dk: 'Conteneur suivi par Dockhand' }[m] + '</span>').join('') + '</div>' : '';
+    const leg = [vis.some(g => g.some(x => !x.fail && (!x.dock || x.by))) ? ['man', 'aut'] : [], vis.some(g => g.some(x => x.dock && !x.ha && !x.fail && !x.by)) ? ['dk'] : []].reduce((o, l) => o.concat(l), []);
+    const legend = leg.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:var(--secondary-text-color)">' + leg.map(m => '<span style="display:inline-flex;align-items:center;gap:7px">' + mBall(m, 'flex:none;') + { man: 'À la main', aut: 'Automatique (' + (vis.some(g => g.some(x => x.dock && x.auto)) ? 'Update Manager ou Dockhand' : 'Update Manager') + ')', dk: 'Conteneur, origine inconnue' }[m] + '</span>').join('') + '</div>' : '';
     if (!this._root.querySelector('[data-z="body"]')) this._root.innerHTML = '<style>' + window.__majPairCss + '.mh-q{flex:1;min-width:0;height:34px;border:0;outline:0;padding:0;background:transparent;color:var(--primary-text-color);font:inherit;font-size:16px}.mh-q::placeholder{color:var(--secondary-text-color);font-size:13px;opacity:1}.mh-q::-webkit-search-cancel-button{display:none}</style><div style="' + BOX + '"><div data-z="head"></div><div data-z="find" style="display:none;margin-top:8px"><div style="display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:12px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--secondary-text-color)">' + ic('mdi:magnify', 18) + '<input data-q class="mh-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Chercher un élément" placeholder="Chercher un élément par son nom"><span data-act="qx" data-z="qx" role="button" aria-label="Effacer la recherche" style="display:none;cursor:pointer;padding:6px 0 6px 6px;touch-action:manipulation">' + ic('mdi:close', 18) + '</span></div><div data-z="sug"></div></div><div data-z="chips"></div><div data-z="body"></div></div>';
     const Z = k => this._root.querySelector('[data-z="' + k + '"]');
     Z('head').innerHTML = head; Z('chips').innerHTML = chipsF; Z('body').innerHTML = body + foot + legend;
@@ -3273,7 +3364,7 @@ if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card
 
 (() => {
   const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "show_search", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_search": "Afficher la recherche par nom", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
-  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }], false));
+  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }, { value: 'err', label: 'Échecs' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
 

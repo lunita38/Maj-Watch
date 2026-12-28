@@ -67,7 +67,7 @@ La première observation d'un élément sert de référence et ne notifie pas. L
 
 ## À la main ou automatique
 
-Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
+Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager ou un passage planifié de Dockhand. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
 
 ## Recherche dans l'Historique
 
@@ -82,6 +82,13 @@ Avec l'intégration Dockhand, la carte **Historique** affiche aussi les conteneu
 - les liens vers Dockhand et vers la page de l'image.
 
 Une image `latest` remplacée sans changer de numéro apparaît comme « nouvelle image ».
+
+**Mises à jour planifiées** (planifications « conteneur » et « serveur » de Dockhand) :
+- un passage raté a une ligne « Échec » avec l'erreur ; la même erreur répétée tient sur une seule ligne, avec le nombre d'essais. Si le conteneur n'existe plus, la carte propose de supprimer la planification ;
+- une mise à jour faite pendant un passage est marquée automatique (robot), les autres à la main (personnage). C'est une déduction par l'heure : une mise à jour lancée par un autre outil est donc marquée à la main ;
+- le filtre « Dockhand » affiche en haut, par serveur, le prochain passage, le résultat du dernier et ses échecs.
+
+**Conteneur arrêté** : si un conteneur ne tourne plus, sa dernière mise à jour porte « Arrêté depuis », en rouge s'il s'est arrêté tout seul en erreur, en gris si l'arrêt était demandé ou normal. Un conteneur arrêté sans mise à jour sur la période n'apparaît pas.
 
 **Applications de Home Assistant** : Dockhand voit aussi leurs conteneurs, ainsi que ceux du Core et du Superviseur, alors que c'est Home Assistant qui les met à jour. Il n'y a donc qu'une ligne, celle de l'application, avec la mention « Aussi vue par Dockhand ». Le rapprochement se fait par le nom du conteneur, à 48 h d'écart au plus si la version est la même, 2 h sinon. Les autres conteneurs de Home Assistant (DNS, audio…) gardent leur ligne, car rien d'autre ne les signale.
 
