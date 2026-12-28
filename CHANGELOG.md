@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 1.10.3
+
+### Ajouté
+- **Diagnostic de blocage (Historique)** : les fonctions de la carte Historique en cours d'exécution sont notées dans le navigateur ; si la vue se fige et que tu relances l'application, un bandeau rouge sous la carte indique dans quelle fonction le blocage a eu lieu (touche-le pour l'effacer). Aucun effet sur le fonctionnement normal.
+
 ## 1.10.2
 
 ### Corrigé

@@ -3389,6 +3389,32 @@ class MajHistoCard extends HTMLElement {
     this._root.querySelectorAll('[data-body]').forEach(b => { if (b.style.display !== 'none') this._fillNotes(b); });
   }
 }
+/* diagnostic de blocage : la pile des fonctions en cours est écrite dans localStorage (écriture synchrone) ; si la vue se fige, la pile du blocage est relue et affichée au prochain chargement */
+{
+  const K = 'majtrace', S = [];
+  try { const o = JSON.parse(localStorage.getItem(K) || '[]'); if (Array.isArray(o) && o.length) window.__majHang = o; } catch (e) { }
+  const W = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) { } };
+  const P = MajHistoCard.prototype;
+  ['_render', '_click', '_fillNotes', '_loadUp', '_dkResolve', '_loadNotes', '_notesHtml', '_dkNotes', '_fetch', '_dockMerge', '_dockSched', '_flags', '_stopped', '_analyse'].forEach(n => {
+    const f = P[n];
+    if (typeof f !== 'function') return;
+    P[n] = function () {
+      S.push(n + (arguments[0] && arguments[0].k ? ' ' + String(arguments[0].k).slice(0, 60) : '')); W();
+      try { return f.apply(this, arguments); } finally { S.pop(); W(); }
+    };
+  });
+  const R = P._render;
+  P._render = function () {
+    const r = R.apply(this, arguments);
+    if (window.__majHang && !this._bg && this.isConnected) {
+      let d = this.querySelector('[data-hang]');
+      if (!d) { d = document.createElement('div'); d.setAttribute('data-hang', '1'); this.appendChild(d); d.addEventListener('click', () => { window.__majHang = null; d.remove(); }); }
+      d.style.cssText = 'margin:6px 0 0;padding:6px 10px;border-radius:10px;font-size:10.5px;line-height:1.4;cursor:pointer;color:var(--primary-text-color);background:color-mix(in srgb, hsl(6, 85%, 56%) 14%, transparent);overflow-wrap:anywhere';
+      d.textContent = 'Blocage détecté à la dernière session, dans : ' + window.__majHang.join(' › ') + ' (touche pour effacer)';
+    }
+    return r;
+  };
+}
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
