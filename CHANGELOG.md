@@ -1,6 +1,6 @@
 # Journal des versions
 
-## À venir
+## 1.10.4
 
 ### Corrigé
 - **Vue qui ralentit ou se fige à des endroits aléatoires** : la carte Mises à jour lançait en même temps des centaines de lectures de changelogs (une par mise à jour, dont tous tes conteneurs Dockhand) et, à chaque réponse, parcourait tout l'écran de Home Assistant. Elle ne fait plus que 3 lectures à la fois, ne parcourt plus que ses propres cartes et se redessine moins souvent.
