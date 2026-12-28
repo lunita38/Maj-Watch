@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.10.4
+## Dernière version : 1.10.5
 
-- **Vue plus fluide** : la carte Mises à jour ne lit plus que 3 changelogs à la fois, ne parcourt plus tout l'écran de Home Assistant et se redessine moins souvent ; le diagnostic de blocage de l'Historique est allégé.
+- **Historique : fin du blocage au chargement.** Les paires application + intégration ne sont plus recalculées pour chaque ligne (calcul au carré), le détail d'une ligne n'est construit qu'à l'ouverture et 150 lignes au plus sont affichées d'un coup (bouton « Afficher plus »).
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

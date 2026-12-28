@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 1.10.5
+
+### Corrigé
+- **Historique : plus de blocage au chargement (cause trouvée et reproduite)** : pour chaque ligne, la carte recalculait les paires application + intégration pour toutes les autres lignes (calcul au carré). Avec tes ~80 conteneurs Dockhand dont les versions alternent, la page ne répondait plus. Les paires sont maintenant calculées une seule fois par rendu.
+- **Historique plus léger** : le détail d'une ligne n'est construit qu'à son ouverture, et 150 lignes au plus sont affichées d'un coup (bouton « Afficher plus »).
+
 ## 1.10.4
 
 ### Corrigé
