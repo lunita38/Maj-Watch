@@ -1244,6 +1244,7 @@ class MajUpdatesCard extends HTMLElement {
   }
   connectedCallback() { if (this._hass && !this._root) this._render(); }
   _render() {
+    (window.__majUpdCards = window.__majUpdCards || new Set()).add(this);
     window.__majPins.subs.add(this); window.__majPins.load(); window.__majRead.load(); window.__majTasks.load(); window.__majCfgSet('maj-updates-card', this._c);
     if (!this._root) { this._root = this.attachShadow({ mode: 'open' }); }
     let html = '';
@@ -1279,9 +1280,15 @@ const build = (variables, hass) => {
     } catch (e) {}
     return out;
   };
+  /* parcours limité aux cartes Mises à jour (avant : tout le DOM de Home Assistant, très lent, à chaque appui et à chaque changelog reçu) */
+  const upCards = () => { const S = (window.__majUpdCards = window.__majUpdCards || new Set()), o = []; S.forEach(c => { if (c.isConnected && c.shadowRoot) o.push(c); else if (!c.isConnected) S.delete(c); }); return o; };
+  const deepAll = sel => { const out = []; upCards().forEach(c => deep(c.shadowRoot, sel, out)); const d = document.getElementById('majp-dlg'); if (d) deep(d, sel, out); return out; };
+  /* au plus 3 chargements de changelog à la fois */
+  const LIM = (window.__majLim = window.__majLim || { n: 0, q: [] });
+  const lim = fn => new Promise((ok, ko) => { const run = () => { LIM.n++; Promise.resolve().then(fn).then(ok, ko).then(() => { LIM.n--; const nx = LIM.q.shift(); if (nx) nx(); }); }; if (LIM.n < 3) run(); else LIM.q.push(run); });
   window.__majC = window.__majC || {};
   const majTxt = () => 'v7 · évts ' + Object.keys(window.__majC).map(k => k.replace('pointer', 'p').replace('touch', 't').replace('mouse', 'm') + ':' + window.__majC[k]).join(' ') + ' · actions ' + (window.__majA || 0) + ' · ' + (window.__majDbg || '-');
-  const majShow = () => { deep(document, '[data-majdbg]', []).forEach(x => { x.textContent = majTxt(); }); };
+  const majShow = () => { deepAll('[data-majdbg]').forEach(x => { x.textContent = majTxt(); }); };
   const majAttr = el => el && el.getAttribute && el.getAttribute('data-maj') ? el : null;
   const majFind = ev => {
     const p = ev.composedPath ? ev.composedPath() : [ev.target];
@@ -1289,7 +1296,7 @@ const build = (variables, hass) => {
     return null;
   };
   const majHit = (x, y) => {
-    const hits = deep(document, '[data-maj]', []).filter(el => {
+    const hits = deepAll('[data-maj]').filter(el => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     });
@@ -1310,7 +1317,7 @@ const build = (variables, hass) => {
     return out;
   };
   const canInst = st => !!(st && Number((st.attributes || {}).supported_features || 0) & 1);
-  const majRefresh = () => deep(document, 'maj-updates-card', []).forEach(c => { try { c._render(); } catch (e) {} });
+  const majRefresh = () => upCards().forEach(c => { try { c._render(); } catch (e) {} });
   const isCore = id => /^update[.]home_assistant_(core|supervisor|operating_system|host)/.test(id);
   const majRun = hh => {
     if (window.__majRun && window.__majRun.on) return;
@@ -1399,7 +1406,7 @@ const build = (variables, hass) => {
       const ne = NOTES[id];
       if (!ne) return;
       const upT = v.show_upstream !== false ? window.__majUpText(ne.up) : '';
-      const refreshN = () => deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); });
+      const refreshN = () => deepAll('[data-notes="' + ne.id + '"]').forEach(x => { x.innerHTML = notesHtml(ne); });
       if (a === 'trsw') { ne.showTr = !ne.showTr; refreshN(); return; }
       const ai = el.getAttribute('data-ai'), lang = window.__majTrLang(), srcT = (ne.showAll && ne.full != null ? ne.full : ne.text) + (upT ? '\n\n' + upT : '');
       const aiN = (window.__majAiList().filter(x => x.id === ai)[0] || { name: ai }).name, ck = lang + '_' + ai + '_' + ne.key + (ne.showAll ? '_all' : '') + (upT ? '_up' : '');
@@ -1411,7 +1418,7 @@ const build = (variables, hass) => {
         .catch(er => { ne.tr = { err: window.__majErr(er), ai: ai, name: aiN }; ne.showTr = false; refreshN(); });
     } else if (a === 'nall') {
       const ne = NOTES[id];
-      if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deep(document, '[data-notes="' + ne.id + '"]', []).forEach(x => { x.innerHTML = notesHtml(ne); }); }
+      if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deepAll('[data-notes="' + ne.id + '"]').forEach(x => { x.innerHTML = notesHtml(ne); }); }
     } else if (a === 'task') {
       window.__majTasks.edit(id, el.getAttribute('data-ver'), el.getAttribute('data-nm'));
     } else if (a === 'tdone') {
@@ -1542,7 +1549,7 @@ const build = (variables, hass) => {
     const k = id + '|' + ver;
     const loadUp = x => {
       x.up = { loading: true, repo: x.rf.repo, url: x.rf.url, items: [] }; x.upT = Date.now();
-      window.__majUpLoad(x.rf, inst).then(u => { x.up = u; delete ANA[id + '|' + ver + '|' + inst]; if (x.tr && !x.tr.loading) { x.tr = null; x.showTr = false; } x.done(); });
+      lim(() => window.__majUpLoad(x.rf, inst)).then(u => { x.up = u; delete ANA[id + '|' + ver + '|' + inst]; if (x.tr && !x.tr.loading) { x.tr = null; x.showTr = false; } x.done(); });
     };
     if (NOTES[k]) {
       const x = NOTES[k];
@@ -1553,8 +1560,8 @@ const build = (variables, hass) => {
     const done = () => {
       e.loading = false;
       const nl = clean(e.text).length + clean(window.__majUpText(e.up)).length;
-      if (!window.__majRT) window.__majRT = setTimeout(() => { window.__majRT = 0; majRefresh(); }, 1200);
-      deep(document, '[data-notes="' + id + '"]', []).forEach(x => {
+      if (!window.__majRT) window.__majRT = setTimeout(() => { window.__majRT = 0; majRefresh(); }, 3000);
+      deepAll('[data-notes="' + id + '"]').forEach(x => {
         x.innerHTML = notesHtml(e);
         const d = x.parentNode;
         const cn = d && d.querySelector ? d.querySelector('[data-ncnt]') : null;
@@ -1563,7 +1570,7 @@ const build = (variables, hass) => {
       });
     };
     try {
-      hass.callWS({ type: 'update/release_notes', entity_id: id })
+      lim(() => hass.callWS({ type: 'update/release_notes', entity_id: id }))
         .then(r => { e.full = toText(r); e.sl = window.__majSlice(e.full, inst, ver); e.text = e.sl.text; e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r;
           e.rf = v.show_upstream === false ? null : window.__majUpRef(e.text, inst, ver, window.__majOwnRepo(((hass.states[id] || {}).attributes || {}).release_url));
           e.done = done;
@@ -3393,14 +3400,17 @@ class MajHistoCard extends HTMLElement {
 {
   const K = 'majtrace', S = [];
   try { const o = JSON.parse(localStorage.getItem(K) || '[]'); if (Array.isArray(o) && o.length) window.__majHang = o; } catch (e) { }
-  const W = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) { } };
-  const P = MajHistoCard.prototype;
+  /* écriture limitée : chaque écriture dans localStorage coûte cher sur téléphone, donc les fonctions appelées des centaines de fois par rendu (HOT) n'écrivent qu'au plus toutes les 150 ms */
+  let lw = 0;
+  const W = force => { const t = Date.now(); if (!force && t - lw < 150) return; lw = t; try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) { } };
+  const P = MajHistoCard.prototype, HOT = { _flags: 1, _stopped: 1, _notesHtml: 1, _dkNotes: 1 };
   ['_render', '_click', '_fillNotes', '_loadUp', '_dkResolve', '_loadNotes', '_notesHtml', '_dkNotes', '_fetch', '_dockMerge', '_dockSched', '_flags', '_stopped', '_analyse'].forEach(n => {
     const f = P[n];
     if (typeof f !== 'function') return;
+    const hot = !!HOT[n];
     P[n] = function () {
-      S.push(n + (arguments[0] && arguments[0].k ? ' ' + String(arguments[0].k).slice(0, 60) : '')); W();
-      try { return f.apply(this, arguments); } finally { S.pop(); W(); }
+      S.push(n + (!hot && arguments[0] && arguments[0].k ? ' ' + String(arguments[0].k).slice(0, 60) : '')); W(!hot);
+      try { return f.apply(this, arguments); } finally { S.pop(); W(!hot); }
     };
   });
   const R = P._render;
