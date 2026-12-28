@@ -17,9 +17,11 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.9.1
+## Dernière version : 1.10.0
 
-- **Un seul bandeau par paire** quand l'application et l'intégration annoncent la même alerte ou se demandent la même chose, dans la carte Mises à jour.
+- **Historique, recherche par nom** : un champ filtre la frise pendant la saisie, et « Voir seulement cet élément » isole ses mises à jour.
+- **Historique, conteneurs Dockhand** : image, coupure, santé, changelog, images renouvelées, automatique ou à la main, passages planifiés ratés, conteneurs arrêtés depuis, prochain passage.
+- **Une seule ligne** pour une application de Home Assistant (ou le Core, le Superviseur) aussi vue par Dockhand.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 

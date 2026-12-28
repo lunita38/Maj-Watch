@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.10.0
 
 ### Nouveau
 - **Historique, recherche par nom** : un champ filtre la frise pendant la saisie, sans tenir compte des accents ni des majuscules. Les éléments trouvés sont proposés en pastilles, et « Voir seulement cet élément » dans une ligne dépliée n'affiche que ses mises à jour. Se combine avec les puces de filtre. Option `show_search`.
