@@ -3180,11 +3180,18 @@ class MajHistoCard extends HTMLElement {
     if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
     if (a === 'elt') { this._el = { k: k, n: t.getAttribute('data-n') }; this._q = ''; this._f = 'all'; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.blur(); } this._render(); if (t.getAttribute('data-top')) this._root.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (a === 'eltx') { this._el = null; this._render(); return; }
+    if (a === 'more') { this._lim = (this._lim || 150) + 150; this._render(); return; }
     if (a === 'qx') { this._q = ''; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.focus(); } this._render(); return; }
     if (a === 'purge') { this._purge(); return; }
     if (a === 'tog') {
-      const body = this._root.querySelector('[data-body="' + k + '"]'), chev = t.querySelector('.mh-chev');
+      let body = this._root.querySelector('[data-body="' + k + '"]'), chev = t.querySelector('.mh-chev');
       const open = body.style.display === 'none';
+      /* le détail d'une ligne n'est construit qu'à l'ouverture (avant : pour toutes les lignes à chaque rendu, plusieurs Mo de HTML) */
+      if (open && body.getAttribute('data-lazy')) {
+        this._open[k] = true; this._render();
+        body = this._root.querySelector('[data-body="' + k + '"]'); if (body) this._fillNotes(body);
+        return;
+      }
       body.style.display = open ? 'block' : 'none';
       if (chev) chev.style.transform = open ? 'rotate(180deg)' : 'none';
       this._open[k] = open;
@@ -3206,7 +3213,7 @@ class MajHistoCard extends HTMLElement {
   }
   _norm(t) { return String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[-_.]+/g, ' '); }
   /* les deux éléments d'une paire partagent la même clé */
-  _elKey(x) { const P = this._hass ? window.__majPairs(this._hass) : { PRIM: {} }; return !x.dock && P.PRIM[x.id] ? P.PRIM[x.id] : x.id; }
+  _elKey(x) { const P = this._pk || (this._pk = this._hass ? window.__majPairs(this._hass) : { PRIM: {} }); return !x.dock && P.PRIM[x.id] ? P.PRIM[x.id] : x.id; }
   _elements(evs) {
     const m = {};
     evs.forEach(x => { const k = this._elKey(x), o = (m[k] = m[k] || { k: k, n: x.name, c: 0, hay: '' }); if (x.id === k) o.n = x.name; o.c++; o.hay += ' ' + this._norm(x.name + ' ' + (x.sch ? '' : x.id.replace(/^update[.]/, '')) + (x.seen ? ' ' + x.seen.name : '')); });
@@ -3241,6 +3248,7 @@ class MajHistoCard extends HTMLElement {
   _render() {
     if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); }
     if (!this._root || this._bg) return;
+    this._pk = null; /* paires recalculées une seule fois par rendu (_elKey les demande pour chaque ligne) */
     const e = this._esc.bind(this);
     const GRY = 'hsl(220, 10%, 55%)', AMB = 'hsl(38, 95%, 50%)', RED = 'hsl(6, 85%, 56%)', GRN = 'hsl(135, 55%, 42%)', BLU = 'hsl(205, 85%, 55%)';
     const mixC = c => 'color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color))';
@@ -3260,6 +3268,7 @@ class MajHistoCard extends HTMLElement {
     const grps = this._group(evs || []), nPairs = grps.filter(g => g.length > 1).length;
     const vis = grps.filter(g => g.some(pred));
     const ents = {}; (evs || []).forEach(x => { if (!x.dock && !x.fail && x.n >= 2) ents[x.id] = 1; });
+    const ecnt = {}; (evs || []).forEach(y => { const k = this._elKey(y); ecnt[k] = (ecnt[k] || 0) + 1; });
     const cntErr = (evs || []).filter(x => x.fail).length, nI = n - cntErr, nIAll = (all || []).filter(x => !x.fail).length, nDk = (evs || []).filter(x => x.dock && !x.fail).length, plan = !found && this._plan || [];
     const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = cntErr, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
     const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => this._isMan(x)).length, err: (evs || []).filter(x => x.fail).length };
@@ -3341,7 +3350,8 @@ class MajHistoCard extends HTMLElement {
       const pans = two.map(x => { const R = window.__majRoles[roleX(x)]; return '<div class="majp-p" data-pan="' + e(x.k) + '" data-on="' + (x.k === cur ? 1 : 0) + '" style="--rc:' + R[2] + '"><div class="majp-ph">' + ic(R[1], 18) + '<span style="flex:1">' + R[0] + '</span>' + kBadge(KC[this._kind(x.from, x.to)]) + '</div><div style="font-size:12px;margin-bottom:6px;color:var(--secondary-text-color)">' + e(x.from) + ' → <b style="color:var(--primary-text-color)">' + e(x.to) + '</b></div>' + det(x) + '</div>'; }).join('');
       return '<div class="majp"><div class="majp-tabs">' + tabs + '</div><div class="majp-cols">' + pans + '</div></div>';
     };
-    vis.forEach((g, idx) => {
+    const LIMN = this._lim || 150; /* au plus 150 lignes affichées d'un coup : au-delà, le téléphone rame */
+    vis.slice(0, LIMN).forEach((g, idx) => {
       const x = g[0], pair = g.length > 1, gk = pair ? 'g:' + pOrd(g).map(y => y.k).join('~') : x.k;
       /* dans une paire, chaque alerte dit de quel élément elle vient */
       const fl = pair ? pOrd(g).reduce((o, y) => o.concat(this._flags(y).map(f => [window.__majRoles[roleX(y)][0] + ' : ' + f[0], f[1], f[2], f[3]])), []) : this._flags(x);
@@ -3371,10 +3381,11 @@ class MajHistoCard extends HTMLElement {
         + '<div style="min-width:0;flex:1"><div style="font-size:13px;font-weight:700;color:var(--primary-text-color);' + (pair ? 'line-height:1.35' : 'overflow-wrap:anywhere') + '">' + (pinned ? '<span title="Élément épinglé" style="display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;margin-right:5px;width:18px;height:18px;border-radius:9px;color:var(--text-primary-color, #fff);background:var(--primary-color)"><ha-icon icon="mdi:pin" style="display:flex;--mdc-icon-size:12px;width:12px;height:12px"></ha-icon></span>' : '') + (pair ? window.__majPairName(x.name) : e(x.name)) + '</div>' + (pair ? pOrd(g).map(y => window.__majRoleLine(roleX(y), e(y.from) + ' → <b style="color:' + mixC(KC[this._kind(y.from, y.to)][1]) + '">' + e(y.to) + '</b> <span style="white-space:nowrap;margin-right:4px">' + ic('mdi:clock-outline', 11).replace('display:inline-flex', 'display:inline-flex;vertical-align:-1px') + ' <b style="font-weight:700;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + hrOf(y, x.t) + '</b></span>')).join('') : '<div style="font-size:11px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + (x.sch ? '<b style="white-space:normal;overflow-wrap:anywhere;color:' + mixC(kc) + '">' + e(x.err) + '</b>' : x.fail ? 'tentative sans changement · <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>' : x.img ? e(x.to) + ' · <b style="color:' + mixC(kc) + '">nouvelle image</b>' : e(x.from) + ' → <b style="color:' + mixC(kc) + '">' + e(x.to) + '</b>') + '</div>') + (!pair && (x.dock || x.app) ? '<div style="font-size:10.5px;color:var(--secondary-text-color)">' + (x.dock ? (x.ha ? 'Conteneur de Home Assistant' : 'Conteneur Docker') + (x.srv ? ' · serveur ' + e(x.srv) : '') + (x.dx && x.dx.health === 'ko' ? ' · <b style="color:' + mixC(RED) + '">en mauvaise santé après</b>' : '') : 'App') + '</div>' : '') + (g.some(y => y.seen) ? '<div style="display:flex;align-items:center;gap:4px;font-size:10.5px;color:var(--secondary-text-color)">' + ic('mdi:docker', 12) + '<span>Aussi vue par Dockhand</span></div>' : '') + notes.map(z => '<div style="margin-top:2px;padding:2px 6px;border-left:3px solid var(--primary-color);border-radius:4px;font-size:11px;white-space:pre-wrap;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-color) 8%, transparent)">' + e(z) + '</div>').join('') + (fl.length ? '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + fl.map(f => '<span style="padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:' + mixC(f[1]) + ';background:color-mix(in srgb, ' + f[1] + ' 16%, transparent)">' + e(f[0]) + '</span>').join('') + '</div>' : '') + '</div>'
         + '<div style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px"><div style="font-size:15px;font-weight:800;line-height:1.1;color:var(--primary-text-color);font-variant-numeric:tabular-nums">' + time + '</div><div style="font-size:10px;color:var(--secondary-text-color);white-space:nowrap">' + ago(Date.now() - x.t) + '</div><span style="padding:1px 7px;border-radius:8px;font-size:9.5px;font-weight:800;letter-spacing:.5px;color:' + mixC(kc) + ';background:color-mix(in srgb, ' + kc + ' 18%, transparent);border:1px solid color-mix(in srgb, ' + kc + ' 45%, transparent)">' + kd[0] + '</span></div>'
         + '<span class="mh-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (open ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>'
-        + '<div data-body="' + e(gk) + '" style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px ' + (pair ? '0' : '38px') + '">'
-        + (pair ? pairDet(g, gk) : det(x)) + (sOn && !this._el && evs.filter(y => this._elKey(y) === this._elKey(x)).length > g.length ? '<div style="margin-top:6px"><span data-act="elt" data-top="1" data-k="' + e(this._elKey(x)) + '" data-n="' + e((elts[this._elKey(x)] || x).n) + '" role="button" style="cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent)">' + ic('mdi:filter-outline', 14) + 'Voir seulement cet élément</span></div>' : '')
+        + '<div data-body="' + e(gk) + '"' + (open ? '' : ' data-lazy="1"') + ' style="display:' + (open ? 'block' : 'none') + ';padding:0 0 10px ' + (pair ? '0' : '38px') + '">'
+        + (open ? (pair ? pairDet(g, gk) : det(x)) : '') + (sOn && !this._el && (ecnt[this._elKey(x)] || 0) > g.length ? '<div style="margin-top:6px"><span data-act="elt" data-top="1" data-k="' + e(this._elKey(x)) + '" data-n="' + e((elts[this._elKey(x)] || x).n) + '" role="button" style="cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent)">' + ic('mdi:filter-outline', 14) + 'Voir seulement cet élément</span></div>' : '')
         + '</div></div>';
     });
+    if (vis.length > LIMN) body += '<div style="padding:8px 0 2px 26px"><span data-act="more" role="button" style="cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:16px;font-size:12px;font-weight:800;color:var(--primary-text-color);background:color-mix(in srgb, var(--primary-text-color) 8%, transparent);border:1px solid var(--divider-color)">Afficher ' + Math.min(150, vis.length - LIMN) + ' lignes de plus (' + (vis.length - LIMN) + ' restantes)</span></div>';
     if (evs !== null) {
       const lastN = prevN === null ? 0 : prevN;
       const rest = this._c.days - 1 - lastN;
