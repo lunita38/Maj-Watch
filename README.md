@@ -14,7 +14,8 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - un jeton GitHub en lecture seule (60 à 5 000 requêtes par heure, indicateurs de dépôt) ;
 - Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête » ;
 - Spook, pour les icônes `spook:` des cartes ;
-- une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs.
+- une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
+- l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
 ## Dernière version : 1.9.1
 
@@ -67,6 +68,22 @@ La première observation d'un élément sert de référence et ne notifie pas. L
 ## À la main ou automatique
 
 Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
+
+## Recherche dans l'Historique
+
+Le champ en haut de la carte **Historique** filtre la frise par nom, sans tenir compte des accents ni des majuscules. Une paire est trouvée par le nom de l'un ou de l'autre élément, et une application par celui de son conteneur. Quand plusieurs éléments correspondent, des pastilles permettent d'en choisir un. Dans une ligne dépliée, « Voir seulement cet élément » n'affiche que ses mises à jour (visible s'il y en a d'autres). La recherche se combine avec les puces de filtre et porte sur la période de la carte (`days`). Option `show_search` pour la masquer.
+
+## Conteneurs Dockhand dans l'Historique
+
+Avec l'intégration Dockhand, la carte **Historique** affiche aussi les conteneurs mis à jour, avec leur nom court et leur serveur. Une ligne dépliée montre, selon ce que Dockhand fournit :
+- l'image, la durée de la coupure et la santé au démarrage (d'après l'entité « Événement Docker ») ;
+- l'état actuel, la mise à jour automatique activée ou non dans Dockhand, une nouvelle image en attente ;
+- le changelog lu sur GitHub, si l'image permet de deviner le projet (`ghcr.io/auteur/projet`, linuxserver, ou même nom sur Docker Hub) et si elle donne un numéro de version. Option `show_upstream` ;
+- les liens vers Dockhand et vers la page de l'image.
+
+Une image `latest` remplacée sans changer de numéro apparaît comme « nouvelle image ».
+
+**Applications de Home Assistant** : Dockhand voit aussi leurs conteneurs, ainsi que ceux du Core et du Superviseur, alors que c'est Home Assistant qui les met à jour. Il n'y a donc qu'une ligne, celle de l'application, avec la mention « Aussi vue par Dockhand ». Le rapprochement se fait par le nom du conteneur, à 48 h d'écart au plus si la version est la même, 2 h sinon. Les autres conteneurs de Home Assistant (DNS, audio…) gardent leur ligne, car rien d'autre ne les signale.
 
 ## Historique long, tendances et quota
 
@@ -174,7 +191,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
-| Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. Application et intégration liées sur une seule ligne. |
+| Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. Application et intégration liées sur une seule ligne, recherche par nom, conteneurs Dockhand. |
 | Dépréciations | `custom:maj-deprec-card` | Éléments dépréciés, échéance de suppression et correctif à faire. |
 | Tâches des mises à jour | `custom:maj-tasks-card` | Tâches liées à une version, regroupées par élément, avec leur état (installée, à installer). |
 | Notes | `custom:maj-notes-card` | Toutes les notes avec leurs détails et filtres ; modifier, supprimer, transformer en tâche avec choix de la version. |
@@ -192,7 +209,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
 | Mises à jour | `pair_order` | `app` | Ordre de « Installer les deux » : `app` (application d'abord) ou `integration`. |
 | Mises à jour, Pré-versions, Historique | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
-| Mises à jour, Historique | `show_upstream` | `true` | Affiche aussi le changelog du projet d'origine quand celui de l'application y renvoie. |
+| Mises à jour, Historique | `show_upstream` | `true` | Affiche aussi le changelog du projet d'origine quand celui de l'application y renvoie, et celui des conteneurs Dockhand dans l'Historique. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `show_filters` | `true` | Affiche les puces de filtre. |
 | Mises à jour, Pré-versions, Projets abandonnés, Notes | `show_sort` | `true` | Affiche le tri. |
 | Mises à jour, Pré-versions, Projets abandonnés, Historique, Dépréciations, Tâches, Notes | `hidden_filters` | aucun | Liste des puces de filtre à masquer sur cette carte seulement (cases à cocher dans l'éditeur). |
@@ -206,6 +223,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Projets abandonnés | `min_commits` | `3` | Commits d'avance minimum d'un fork. |
 | Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
 | Historique | `days` | `7` | Période affichée (1 à 90 jours). |
+| Historique | `show_search` | `true` | Affiche la recherche par nom. |
 | Historique | `default_filter` | `all` | Filtre au chargement. |
 | Historique | `pair_hours` | `6` | Écart maximum, en heures (0 à 48), pour regrouper l'application et son intégration. `0` : ne pas regrouper. |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
