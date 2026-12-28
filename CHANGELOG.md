@@ -1,6 +1,6 @@
 # Journal des versions
 
-## À venir
+## 1.10.1
 
 ### Modifié
 - **Historique, changelog des lignes Dockhand** : quand le nom de l'image ne permet pas de retrouver le projet, la carte lit le lien GitHub des notes que Dockhand fournit. Quand Dockhand n'annonce qu'une empreinte à la place d'un numéro de version, la version cible est celle de la dernière release du projet.
