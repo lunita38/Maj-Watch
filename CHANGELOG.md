@@ -1,6 +1,6 @@
 # Journal des versions
 
-## À venir
+## 1.10.1.1
 
 ### Corrigé
 - **Gel de la vue à chaque appui sur une carte** : la détection des paires application + intégration normalisait les noms pour chaque couple (applications × mises à jour, très nombreux avec les conteneurs Dockhand), et la recherche d'une entité d'un conteneur Dockhand parcourait tout le registre à chaque appel. Les noms sont maintenant normalisés une seule fois et le registre est indexé une fois.
