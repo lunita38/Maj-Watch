@@ -3393,14 +3393,17 @@ class MajHistoCard extends HTMLElement {
 {
   const K = 'majtrace', S = [];
   try { const o = JSON.parse(localStorage.getItem(K) || '[]'); if (Array.isArray(o) && o.length) window.__majHang = o; } catch (e) { }
-  const W = () => { try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) { } };
-  const P = MajHistoCard.prototype;
+  /* écriture limitée : chaque écriture dans localStorage coûte cher sur téléphone, donc les fonctions appelées des centaines de fois par rendu (HOT) n'écrivent qu'au plus toutes les 150 ms */
+  let lw = 0;
+  const W = force => { const t = Date.now(); if (!force && t - lw < 150) return; lw = t; try { localStorage.setItem(K, JSON.stringify(S)); } catch (e) { } };
+  const P = MajHistoCard.prototype, HOT = { _flags: 1, _stopped: 1, _notesHtml: 1, _dkNotes: 1 };
   ['_render', '_click', '_fillNotes', '_loadUp', '_dkResolve', '_loadNotes', '_notesHtml', '_dkNotes', '_fetch', '_dockMerge', '_dockSched', '_flags', '_stopped', '_analyse'].forEach(n => {
     const f = P[n];
     if (typeof f !== 'function') return;
+    const hot = !!HOT[n];
     P[n] = function () {
-      S.push(n + (arguments[0] && arguments[0].k ? ' ' + String(arguments[0].k).slice(0, 60) : '')); W();
-      try { return f.apply(this, arguments); } finally { S.pop(); W(); }
+      S.push(n + (!hot && arguments[0] && arguments[0].k ? ' ' + String(arguments[0].k).slice(0, 60) : '')); W(!hot);
+      try { return f.apply(this, arguments); } finally { S.pop(); W(!hot); }
     };
   });
   const R = P._render;

@@ -1,5 +1,10 @@
 # Journal des versions
 
+## À venir
+
+### Corrigé
+- **Carte Historique vide avec le diagnostic de la 1.10.3** : le diagnostic écrivait dans le navigateur à chaque appel de fonction, ce qui ralentit énormément un téléphone (des centaines d'appels par rendu). Les fonctions très appelées n'écrivent plus qu'au plus toutes les 150 ms.
+
 ## 1.10.3
 
 ### Ajouté
