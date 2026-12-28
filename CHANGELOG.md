@@ -1,5 +1,24 @@
 # Journal des versions
 
+## 1.10.0
+
+### Nouveau
+- **Historique, recherche par nom** : un champ filtre la frise pendant la saisie, sans tenir compte des accents ni des majuscules. Les éléments trouvés sont proposés en pastilles, et « Voir seulement cet élément » dans une ligne dépliée n'affiche que ses mises à jour. Se combine avec les puces de filtre. Option `show_search`.
+- **Historique, lignes Dockhand plus complètes** : serveur, image, durée de la coupure, santé au démarrage et maintenant, mise à jour automatique activée ou non dans Dockhand, nouvelle image en attente, liens vers Dockhand et vers la page de l'image. Le changelog est lu sur GitHub quand l'image permet de retrouver le projet.
+- **Historique, mises à jour planifiées par Dockhand** : un passage raté a sa ligne « Échec » avec le message d'erreur (la même erreur répétée tient sur une ligne, avec le nombre d'essais). Si le conteneur n'existe plus, la carte propose de supprimer la planification. Filtre « Échecs » pour tous les échecs, Home Assistant compris.
+- **Historique, conteneur arrêté depuis sa mise à jour** : signalé sur sa dernière ligne, en rouge s'il s'est arrêté tout seul en erreur (il compte alors dans « Suspectes »), en gris si l'arrêt était demandé ou normal.
+- **Historique, automatique ou à la main pour les conteneurs** : l'icône de la frise distingue un passage planifié de Dockhand d'une mise à jour faite en dehors. Les filtres « Auto » et « Manuelles » en tiennent compte.
+- **Historique, filtre Dockhand** : résumé par serveur du prochain passage, du résultat du dernier et de ses échecs.
+- **Historique, images renouvelées** : une image `latest` remplacée sans changement de numéro n'apparaissait pas ; elle a maintenant sa ligne « nouvelle image ».
+
+### Modifié
+- Historique : la mise à jour d'une application de Home Assistant, du Core ou du Superviseur, vue aussi par Dockhand sur son conteneur, tient sur une seule ligne. La mention « Aussi vue par Dockhand » précise que c'est Home Assistant qui l'a installée. Elle n'est plus comptée deux fois, dans l'En-tête non plus.
+- Historique : le total compte les mises à jour installées, sans les échecs.
+- Historique : les conteneurs portent leur nom court, avec le serveur dessous, et une icône Docker sur la frise. Les noms longs passent à la ligne.
+
+### Corrigé
+- Historique : un conteneur dont seul l'affichage du numéro change (nom d'image remplacé par une version, par exemple) n'est plus pris pour une mise à jour.
+
 ## 1.9.1
 
 ### Modifié
