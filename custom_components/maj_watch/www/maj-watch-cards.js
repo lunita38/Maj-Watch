@@ -796,10 +796,12 @@ window.__majPairs = (hass, auto) => {
   if (auto) {
     const apps = allU.filter(x => grpOf(x) === 'app'), ints = allU.filter(x => { const g = grpOf(x); return g !== 'app' && g !== 'ha' && g !== 'fw'; });
     const cand = {}, inv = {};
+    /* noms normalisés une seule fois par élément (avant : une fois par couple application × intégration, très lent avec beaucoup de mises à jour) */
+    const iKeys = ints.map(I => ({ id: I.entity_id, ki: normN((I.attributes || {}).title || (I.attributes || {}).friendly_name), kr: repoN(I) }));
     apps.forEach(A => {
       const ka = normN((A.attributes || {}).title || (A.attributes || {}).friendly_name);
       if (ka.length < 4) return;
-      cand[A.entity_id] = ints.filter(I => { const ki = normN((I.attributes || {}).title || (I.attributes || {}).friendly_name), kr = repoN(I); return ki === ka || kr === ka || (Math.min(ki.length, ka.length) >= 8 && (ki.indexOf(ka) === 0 || ka.indexOf(ki) === 0)); }).map(I => I.entity_id);
+      cand[A.entity_id] = iKeys.filter(I => I.ki === ka || I.kr === ka || (Math.min(I.ki.length, ka.length) >= 8 && (I.ki.indexOf(ka) === 0 || ka.indexOf(I.ki) === 0))).map(I => I.id);
       cand[A.entity_id].forEach(i => { (inv[i] = inv[i] || []).push(A.entity_id); });
     });
     Object.keys(cand).forEach(a => { if (cand[a].length === 1 && inv[cand[a][0]].length === 1) link(a, cand[a][0]); });
@@ -2663,7 +2665,11 @@ window.__majDock = {
   /* entité du même conteneur : 'docker_event', 'health', 'state', 'container_auto_update' */
   sib: (h, id, key) => {
     const E = h.entities || {}, dv = (E[id] || {}).device_id;
-    return dv ? Object.keys(E).filter(k => E[k].device_id === dv && E[k].platform === 'dockhand' && E[k].translation_key === key)[0] || '' : '';
+    if (!dv) return '';
+    /* index construit une fois par registre (avant : parcours de toutes les entités à chaque appel) */
+    const D = window.__majDock;
+    if (!D._ix || D._ix.E !== E) { const m = {}; Object.keys(E).forEach(k => { const r = E[k]; if (r.platform === 'dockhand' && r.device_id && r.translation_key) { const q = r.device_id + '|' + r.translation_key; if (!m[q]) m[q] = k; } }); D._ix = { E: E, m: m }; }
+    return D._ix.m[dv + '|' + key] || '';
   },
   image: (h, id) => { const s = h.states[window.__majDock.sib(h, id, 'state')]; return String((s && s.attributes && s.attributes.image) || ''); },
   /* { repo : dépôt GitHub probable, page : page publique de l'image } */

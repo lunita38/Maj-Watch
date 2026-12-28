@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.10.1
+## Dernière version : 1.10.2
 
-- **Historique, changelog des lignes Dockhand** : le projet GitHub est retrouvé grâce au lien des notes de Dockhand quand l'image ne le donne pas, et la dernière release sert de version cible quand Dockhand n'annonce qu'une empreinte.
+- **Correctif : la vue ne se fige plus quand on touche une carte MAJ Watch.** La détection des paires application + intégration et la recherche des entités des conteneurs Dockhand sont beaucoup plus rapides.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
