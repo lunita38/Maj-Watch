@@ -3,7 +3,7 @@
 ## Non publié
 
 ### Ajouté
-- **Mises à jour : installations prévues avant le redémarrage** : le bandeau « Prochain redémarrage » liste toutes les mises à jour qu'Update Manager installera avant, avec l'heure et la version. Une icône signale les intégrations qui ne seront actives qu'après le redémarrage. La liste se replie d'un appui.
+- **Mises à jour : intégrations concernées par le redémarrage** : une seule liste, repliée par défaut, remplace les pastilles du bandeau. Elle distingue les intégrations déjà installées mais pas encore actives (coche verte) et celles qu'Update Manager installera avant le redémarrage (horloge et heure). Les cartes, applications et firmwares, qui n'ont pas besoin du redémarrage, n'y figurent pas.
 
 ## 1.11.0
 

@@ -144,9 +144,9 @@ Rien à régler : MAJ Watch cherche les automatisations actives qui redémarrent
 Déclencheurs reconnus : une heure fixe (avec ses jours), une entrée date/heure, le début d'un planning (`schedule`).
 Les autres déclencheurs (une température, par exemple) n'ont pas de date prévisible et sont ignorés.
 Si rien n'est planifié alors qu'un redémarrage est requis, le bandeau le dit et propose « Planifier ».
-Avec Update Manager, le bandeau liste aussi **toutes les mises à jour qui seront installées avant ce redémarrage** (heure, nom, version) ;
-une icône signale les intégrations qui ne seront actives qu'après. Un appui replie la liste.
-L'option `show_next_restart` masque la date et cette liste (le bandeau « Redémarrage requis » reste).
+Un appui sur le bandeau ouvre la liste des intégrations concernées : **installées** mais pas encore actives (coche verte) et,
+avec Update Manager, **prévues avant ce redémarrage** (horloge et heure). Les mises à jour qui n'ont pas besoin du redémarrage n'y figurent pas.
+L'option `show_next_restart` masque la date et les intégrations prévues (le bandeau « Redémarrage requis » reste).
 
 ### Blueprint « Redémarrage planifié si nécessaire »
 
