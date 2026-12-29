@@ -1029,7 +1029,30 @@ class MajHeaderCard extends HTMLElement {
     if (Date.now() - (this._t || 0) < 4000) return;
     this._t = Date.now();
     this._rl();
+    this._rs();
     this._render();
+  }
+  /* éléments en attente d'un redémarrage et prochain passage planifié (calcul fait par l'intégration) */
+  async _rs(force) {
+    if (this._c.show_next_restart === false || this._rb || (!force && Date.now() - (this._rt || 0) < 60000)) return;
+    this._rt = Date.now(); this._rb = true;
+    try { this._ri = await this._hass.callWS({ type: 'maj_watch/restart' }); } catch (er) { this._ri = null; }
+    this._rb = false; this._render();
+  }
+  _when(iso) {
+    const d = new Date(iso), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const n = Math.round((day(d) - day(new Date())) / 86400000);
+    const t = d.getHours() + '\u00a0h\u00a0' + String(d.getMinutes()).padStart(2, '0');
+    return (n === 0 ? (d.getHours() >= 18 ? 'ce soir' : 'aujourd’hui') : n === 1 ? 'demain' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + ' à\u00a0' + t;
+  }
+  _nextRestart(e, circ, mx) {
+    const r = this._ri;
+    if (this._c.show_next_restart === false || !r) return '';
+    const p = r.pending || [], a = r.automation, c = p.length ? (a ? MH.BLU : MH.AMB) : MH.GRY;
+    const head = a ? (r.next ? 'Prochain redémarrage : ' + this._when(r.next) : 'Redémarrage planifié') : 'Aucun redémarrage planifié';
+    const need = p.length ? (p.length > 1 ? p.length + ' éléments l’attendent : ' : '1 élément l’attend : ') + p.join(', ') + '.' : (a && a.conditional ? 'Rien ne l’attend pour l’instant : il n’aura lieu que si c’est nécessaire.' : 'Rien ne l’attend pour l’instant.');
+    const pl = a ? '' : '<span data-act="plan" style="cursor:pointer;user-select:none;touch-action:manipulation;flex:none;padding:6px 12px;border-radius:15px;font-size:11.5px;font-weight:800;color:' + mx(MH.BLU) + ';background:color-mix(in srgb, ' + MH.BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + MH.BLU + ' 30%, transparent)">Planifier</span>';
+    return '<div data-rs style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb, ' + c + ' 10%, transparent)">' + circ(c, 'mdi:restart', 22) + '<div style="flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3"><div style="font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + e(head) + '</div><div style="font-size:11.5px;color:var(--secondary-text-color)">' + e(need) + '</div></div>' + pl + '</div>';
   }
   async _rl() {
     if (Date.now() - (this._gt || 0) < 60000 || this._gb) return;
@@ -1131,7 +1154,7 @@ class MajHeaderCard extends HTMLElement {
     const upd = this._last ? 'actualisé à ' + new Date(this._last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
     this._root.innerHTML = '<div style="border-radius:14px;overflow:hidden;border:1px solid var(--divider-color);background:color-mix(in srgb, var(--primary-text-color) 4%, var(--card-background-color))"><div style="background:linear-gradient(135deg,#546e7a,#37474f);padding:12px 14px;color:#fff"><div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:19px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.18)">' + ic('mdi:update', 22) + '</span><div style="min-width:0;flex:1"><div style="font-size:17px;font-weight:800;letter-spacing:.3px;line-height:1.1">' + e(this._c.title || 'Mises à jour') + '</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">' + e(this._busy ? 'Actualisation en cours…' : (upd || 'Touche une tuile pour y aller')) + '</div></div>' + (this._c.show_quota === false ? '' : ghp) + '</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + (this._c.show_refresh === false ? '' : bb('all', this._busy ? '…' : 'Actualiser', 'mdi:refresh', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_purge === false ? '' : bb('purge', 'Purger', 'mdi:delete-sweep-outline', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_restart === false ? '' : bb('restart', 'Redémarrer', 'mdi:restart', 'rgba(255,152,0,.55)', this._busy)) + '</div></div><div style="padding:10px 12px">'
       + '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px">' + t1 + t2 + t3 + t4 + '</div>'
-      
+      + this._nextRestart(e, circ, mx)
       + (this._msg ? '<div style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ' + (this._msg.ok ? MH.GRN : MH.RED) + ' 14%, transparent)">' + e(this._msg.text) + '</div>' : '') + '</div></div>';
   }
   _flash(ok, text) {
@@ -1156,6 +1179,7 @@ class MajHeaderCard extends HTMLElement {
       if (window.__majTok) window.__majTok.t = 0;
       if (window.__majMkt) window.__majMkt._rp = null;
       this._deep('maj-updates-card').forEach(c => { try { c._render(); } catch (er) { } });
+      this._rs(true);
       out.push('MAJ en attente');
       const de = this._find('maj-deprec-card'), he = this._find('maj-histo-card'), pe = this._find('maj-prerelease-card');
       const jobs = [];
@@ -1212,13 +1236,14 @@ class MajHeaderCard extends HTMLElement {
     else if (a === 'all') this._all();
     else if (a === 'purge') this._purge();
     else if (a === 'restart') this._restart();
+    else if (a === 'plan') { history.pushState(null, '', '/config/blueprint/dashboard'); window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } })); }
     else if (a === 'rl') { this._gt = 0; this._rl(); }
   }
 }
 if (!customElements.get('maj-header-card')) customElements.define('maj-header-card', MajHeaderCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_refresh", "selector": {"boolean": {}}, "default": true}, {"name": "show_purge", "selector": {"boolean": {}}, "default": true}, {"name": "show_restart", "selector": {"boolean": {}}, "default": true}, {"name": "confirm_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_quota": "Afficher le quota GitHub", "show_refresh": "Bouton Actualiser", "show_purge": "Bouton Purger", "show_restart": "Bouton Redémarrer", "confirm_restart": "Demander confirmation avant de redémarrer"}, hlp = {"title": "Laisser vide pour « Mises à jour »", "confirm_restart": "La configuration est toujours vérifiée avant le redémarrage"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_refresh", "selector": {"boolean": {}}, "default": true}, {"name": "show_purge", "selector": {"boolean": {}}, "default": true}, {"name": "show_restart", "selector": {"boolean": {}}, "default": true}, {"name": "show_next_restart", "selector": {"boolean": {}}, "default": true}, {"name": "confirm_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_quota": "Afficher le quota GitHub", "show_refresh": "Bouton Actualiser", "show_purge": "Bouton Purger", "show_restart": "Bouton Redémarrer", "show_next_restart": "Prochain redémarrage planifié", "confirm_restart": "Demander confirmation avant de redémarrer"}, hlp = {"title": "Laisser vide pour « Mises à jour »", "confirm_restart": "La configuration est toujours vérifiée avant le redémarrage"};
   if (!customElements.get('maj-header-card-editor')) customElements.define('maj-header-card-editor', window.__majEditor(sch, lab, hlp));
   MajHeaderCard.getConfigElement = () => document.createElement('maj-header-card-editor');
 })();

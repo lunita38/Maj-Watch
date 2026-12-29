@@ -8,11 +8,12 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .const import DOMAIN
 from .github import is_allowed
 from .const import HISTORY_MAX, TREND_MAX, VERSION
+from .restart import overview
 from .store import KEYS, build_export, import_data
 
 
@@ -32,6 +33,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_insights)
     websocket_api.async_register_command(hass, ws_export)
     websocket_api.async_register_command(hass, ws_import)
+    websocket_api.async_register_command(hass, ws_restart)
 
 
 @websocket_api.require_admin
@@ -205,3 +207,11 @@ async def ws_import(hass: HomeAssistant, connection: websocket_api.ActiveConnect
         return
     await entry.runtime_data.kv.async_save()
     connection.send_result(msg["id"], {"imported": done})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "maj_watch/restart"})
+@callback
+def ws_restart(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Éléments qui attendent un redémarrage et prochain redémarrage planifié."""
+    connection.send_result(msg["id"], overview(hass))

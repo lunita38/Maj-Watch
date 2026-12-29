@@ -4,6 +4,9 @@
   "codeowners": [
     "@lunita38"
   ],
+  "after_dependencies": [
+    "automation"
+  ],
   "config_flow": true,
   "dependencies": [
     "websocket_api",

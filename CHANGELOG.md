@@ -1,5 +1,12 @@
 # Journal des versions
 
+## Non publié
+
+### Ajouté
+- **En-tête : prochain redémarrage de Home Assistant** : sous les tuiles, la carte indique la date du prochain redémarrage planifié et les intégrations qui l'attendent (réparations « redémarrage requis » du marketplace ou de HACS). L'automatisation qui redémarre Home Assistant est trouvée toute seule, qu'elle soit déclenchée à une heure fixe, par une entrée date/heure ou par un planning. Sans automatisation, la carte le dit et propose « Planifier ». Option `show_next_restart`.
+- **Blueprint « Redémarrage planifié si nécessaire »** fourni avec l'intégration : jours et heure au choix, attente de la fin des mises à jour et sauvegardes, redémarrage seulement si une intégration l'attend, conditions et actions facultatives. Il est installé au démarrage de MAJ Watch ; un exemplaire modifié ou supprimé n'est jamais remplacé.
+- Commande WebSocket `maj_watch/restart` (administrateurs).
+
 ## 1.10.5
 
 ### Corrigé

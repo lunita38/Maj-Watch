@@ -1,0 +1,109 @@
+blueprint:
+  name: Redémarrage planifié si nécessaire (MAJ Watch)
+  description: >-
+    Regroupe les redémarrages de Home Assistant : aux jours et à l'heure choisis,
+    attend la fin des mises à jour et des sauvegardes, puis redémarre seulement si
+    une intégration installée ou mise à jour l'attend (réparation « redémarrage
+    requis » du marketplace ou de HACS). La carte « En-tête MAJ » affiche alors la
+    date du prochain redémarrage.
+  domain: automation
+  author: lunita38
+  source_url: https://github.com/lunita38/Maj-Watch/blob/main/custom_components/maj_watch/blueprints/automation/redemarrage_planifie.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    jours:
+      name: Jours
+      description: Jours où Home Assistant peut redémarrer.
+      default: [tue, thu, sat]
+      selector:
+        select:
+          multiple: true
+          mode: list
+          options:
+            - { value: mon, label: Lundi }
+            - { value: tue, label: Mardi }
+            - { value: wed, label: Mercredi }
+            - { value: thu, label: Jeudi }
+            - { value: fri, label: Vendredi }
+            - { value: sat, label: Samedi }
+            - { value: sun, label: Dimanche }
+    heure:
+      name: Heure
+      description: Choisis un moment où personne n'a besoin de la maison connectée.
+      default: "04:30:00"
+      selector:
+        time:
+    si_necessaire:
+      name: Seulement si nécessaire
+      description: Désactivé, Home Assistant redémarre à chaque jour choisi.
+      default: true
+      selector:
+        boolean:
+    avance:
+      name: Réglages avancés
+      icon: mdi:cog
+      collapsed: true
+      input:
+        attente_max:
+          name: Attente maximale
+          description: >-
+            Temps laissé aux mises à jour et sauvegardes en cours. Au-delà, le
+            redémarrage est abandonné jusqu'au prochain jour choisi.
+          default: 30
+          selector:
+            number:
+              min: 1
+              max: 180
+              unit_of_measurement: min
+              mode: box
+        conditions_en_plus:
+          name: Conditions supplémentaires
+          description: Par exemple, personne à la maison ou machine à laver arrêtée.
+          default: []
+          selector:
+            condition:
+        actions_avant:
+          name: Actions avant le redémarrage
+          description: Par exemple, une notification.
+          default: []
+          selector:
+            action:
+
+mode: single
+max_exceeded: silent
+
+variables:
+  si_necessaire: !input si_necessaire
+
+triggers:
+  - trigger: time
+    at: !input heure
+
+conditions:
+  - condition: time
+    weekday: !input jours
+  - condition: and
+    conditions: !input conditions_en_plus
+
+actions:
+  - alias: Attendre la fin des mises à jour et sauvegardes en cours
+    wait_template: >-
+      {{ states.update | selectattr('attributes.in_progress', 'defined')
+           | selectattr('attributes.in_progress') | list | count == 0
+         and integration_entities('backup') | select('search', 'manager_state$')
+           | map('states') | reject('in', ['idle', 'unknown', 'unavailable'])
+           | list | count == 0 }}
+    timeout:
+      minutes: !input attente_max
+    continue_on_timeout: false
+  - alias: Continuer seulement si un redémarrage est attendu
+    condition: template
+    value_template: >-
+      {{ not si_necessaire
+         or issues().keys() | selectattr(1, 'match', 'restart_required')
+              | list | count > 0 }}
+  - alias: Actions choisies avant le redémarrage
+    sequence: !input actions_avant
+  - alias: Redémarrer Home Assistant
+    action: homeassistant.restart

@@ -29,7 +29,7 @@ Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 - Cache disque persistant, requêtes conditionnelles (ETag) : un dépôt inchangé ne coûte rien.
 - Quota GitHub partagé : la collecte s'arrête avant l'épuisement et garde une réserve pour les actions manuelles.
 - Deux capteurs : « GitHub requêtes restantes » et « Dépôts surveillés ».
-- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/kv_patch`, `maj_watch/insights`, `maj_watch/export` et `maj_watch/import`.
+- Commandes WebSocket réservées aux administrateurs : `maj_watch/github`, `maj_watch/status`, `maj_watch/repo_info`, `maj_watch/kv_get`, `maj_watch/kv_set`, `maj_watch/kv_patch`, `maj_watch/insights`, `maj_watch/export`, `maj_watch/import` et `maj_watch/restart`.
 - **Stockage côté serveur** : l'analyse des pré-versions, les notes de version, la vérification des forks et les épingles sont enregistrées dans Home Assistant (sauvegardées avec lui) et partagées entre tous tes appareils. Les données déjà présentes dans le navigateur sont reprises automatiquement au premier chargement.
 - **Indicateurs GraphQL** (avec jeton) : l'état de tous les dépôts (archivé, renommé ou supprimé, dernier commit, issues ouvertes) est relevé en quelques requêtes toutes les 3 heures.
 
@@ -133,6 +133,36 @@ La détection et les liens manuels de la carte Mises à jour (option `auto_pairs
 
 Projets abandonnés, Dépréciations et Tendances gardent un élément par ligne.
 
+## Prochain redémarrage
+
+Une intégration installée ou mise à jour n'est active qu'après un redémarrage de Home Assistant.
+La carte En-tête indique, sous les tuiles, **quand aura lieu le prochain redémarrage** et **ce qui l'attend**
+(réparations « redémarrage requis » du marketplace ou de HACS).
+
+Rien à régler : MAJ Watch cherche les automatisations actives qui redémarrent Home Assistant et calcule leur prochain passage.
+Déclencheurs reconnus : une heure fixe (avec ses jours), une entrée date/heure, le début d'un planning (`schedule`).
+Les autres déclencheurs (une température, par exemple) n'ont pas de date prévisible et sont ignorés.
+L'option `show_next_restart` masque cette ligne.
+
+### Blueprint « Redémarrage planifié si nécessaire »
+
+Pour regrouper les redémarrages au lieu d'en faire un par mise à jour, l'intégration installe un modèle d'automatisation :
+Paramètres → Automatisations et scènes → Blueprints → « Redémarrage planifié si nécessaire (MAJ Watch) » → Créer une automatisation
+(ou le bouton « Planifier » de la carte).
+
+| Réglage | Défaut | Effet |
+|---|---|---|
+| Jours | mardi, jeudi, samedi | Jours où Home Assistant peut redémarrer. |
+| Heure | 4 h 30 | Heure du redémarrage. |
+| Seulement si nécessaire | oui | Ne redémarre que si une intégration l'attend. |
+| Attente maximale | 30 min | Temps laissé aux mises à jour et sauvegardes en cours ; au-delà, le redémarrage est reporté au prochain jour choisi. |
+| Conditions supplémentaires | aucune | Par exemple, personne à la maison. |
+| Actions avant le redémarrage | aucune | Par exemple, une notification. |
+
+Si tu modifies ou supprimes le fichier du blueprint, MAJ Watch n'y touche plus. Pour le récupérer, ou pour l'utiliser sans l'intégration :
+
+[![Importer le blueprint](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Flunita38%2FMaj-Watch%2Fblob%2Fmain%2Fcustom_components%2Fmaj_watch%2Fblueprints%2Fautomation%2Fredemarrage_planifie.yaml)
+
 ## Mises à jour non installables
 
 Une entité de mise à jour sans la fonction « installer » (installation manuelle) n'a ni bouton Installer ni case à cocher, est exclue de l'installation groupée et n'est jamais envoyée à Update Manager. Un message « Installation manuelle » l'indique.
@@ -194,7 +224,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 
 | Carte | Type | Rôle |
 |---|---|---|
-| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
+| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), prochain redémarrage planifié et ce qui l'attend, quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
 | Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
@@ -210,6 +240,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 |---|---|---|---|
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
+| En-tête | `show_next_restart` | `true` | Affiche le prochain redémarrage planifié et les éléments qui l'attendent. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
 | Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `read`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,10 +19,12 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CARDS_URL, CONF_INTERVAL, CONF_TOKEN, DEFAULT_INTERVAL, DOMAIN, VERSION
 from .coordinator import MajWatchCoordinator
 from .history import async_start_history
+from .restart import async_install_blueprint
 from .store import MajKV
 from .github import GitHubClient
 from .websocket import async_register_commands
 
+_LOGGER = logging.getLogger(__name__)
 PLATFORMS = ["sensor"]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -56,6 +59,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MajWatchConfigEntry) -> 
     await client.async_load()
     kv = MajKV(Store(hass, 1, f"{DOMAIN}.data"))
     await kv.async_load()
+    try:
+        await async_install_blueprint(hass, kv)
+    except OSError as err:  # le blueprint est facultatif : ne bloque jamais l'intégration
+        _LOGGER.warning("Blueprint non installé : %s", err)
     coordinator = MajWatchCoordinator(hass, entry, client, minutes, kv)
     coordinator.async_set_updated_data({})
     entry.runtime_data = MajWatchData(client, coordinator, kv)
