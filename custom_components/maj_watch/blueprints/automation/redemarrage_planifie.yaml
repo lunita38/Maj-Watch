@@ -4,7 +4,7 @@ blueprint:
     Regroupe les redémarrages de Home Assistant : aux jours et à l'heure choisis,
     attend la fin des mises à jour et des sauvegardes, puis redémarre seulement si
     une intégration installée ou mise à jour l'attend (réparation « redémarrage
-    requis » du marketplace ou de HACS). La carte « En-tête MAJ » affiche alors la
+    requis » du marketplace ou de HACS). La carte « Mises à jour » affiche alors la
     date du prochain redémarrage.
   domain: automation
   author: lunita38

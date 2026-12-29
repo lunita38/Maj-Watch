@@ -153,7 +153,7 @@ def _conditional(conf: dict[str, Any]) -> bool:
 
 @callback
 def overview(hass: HomeAssistant) -> dict[str, Any]:
-    """Résumé pour la carte En-tête."""
+    """Résumé pour la carte Mises à jour."""
     now = dt_util.now()
     best: dict[str, Any] | None = None
     when: datetime | None = None

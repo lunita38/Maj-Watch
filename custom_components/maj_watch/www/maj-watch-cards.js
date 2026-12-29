@@ -1029,30 +1029,7 @@ class MajHeaderCard extends HTMLElement {
     if (Date.now() - (this._t || 0) < 4000) return;
     this._t = Date.now();
     this._rl();
-    this._rs();
     this._render();
-  }
-  /* éléments en attente d'un redémarrage et prochain passage planifié (calcul fait par l'intégration) */
-  async _rs(force) {
-    if (this._c.show_next_restart === false || this._rb || (!force && Date.now() - (this._rt || 0) < 60000)) return;
-    this._rt = Date.now(); this._rb = true;
-    try { this._ri = await this._hass.callWS({ type: 'maj_watch/restart' }); } catch (er) { this._ri = null; }
-    this._rb = false; this._render();
-  }
-  _when(iso) {
-    const d = new Date(iso), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-    const n = Math.round((day(d) - day(new Date())) / 86400000);
-    const t = d.getHours() + '\u00a0h\u00a0' + String(d.getMinutes()).padStart(2, '0');
-    return (n === 0 ? (d.getHours() >= 18 ? 'ce soir' : 'aujourd’hui') : n === 1 ? 'demain' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + ' à\u00a0' + t;
-  }
-  _nextRestart(e, circ, mx) {
-    const r = this._ri;
-    if (this._c.show_next_restart === false || !r) return '';
-    const p = r.pending || [], a = r.automation, c = p.length ? (a ? MH.BLU : MH.AMB) : MH.GRY;
-    const head = a ? (r.next ? 'Prochain redémarrage : ' + this._when(r.next) : 'Redémarrage planifié') : 'Aucun redémarrage planifié';
-    const need = p.length ? (p.length > 1 ? p.length + ' éléments l’attendent : ' : '1 élément l’attend : ') + p.join(', ') + '.' : (a && a.conditional ? 'Rien ne l’attend pour l’instant : il n’aura lieu que si c’est nécessaire.' : 'Rien ne l’attend pour l’instant.');
-    const pl = a ? '' : '<span data-act="plan" style="cursor:pointer;user-select:none;touch-action:manipulation;flex:none;padding:6px 12px;border-radius:15px;font-size:11.5px;font-weight:800;color:' + mx(MH.BLU) + ';background:color-mix(in srgb, ' + MH.BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + MH.BLU + ' 30%, transparent)">Planifier</span>';
-    return '<div data-rs style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb, ' + c + ' 10%, transparent)">' + circ(c, 'mdi:restart', 22) + '<div style="flex:1;min-width:0;overflow-wrap:anywhere;line-height:1.3"><div style="font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + e(head) + '</div><div style="font-size:11.5px;color:var(--secondary-text-color)">' + e(need) + '</div></div>' + pl + '</div>';
   }
   async _rl() {
     if (Date.now() - (this._gt || 0) < 60000 || this._gb) return;
@@ -1154,7 +1131,6 @@ class MajHeaderCard extends HTMLElement {
     const upd = this._last ? 'actualisé à ' + new Date(this._last).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '';
     this._root.innerHTML = '<div style="border-radius:14px;overflow:hidden;border:1px solid var(--divider-color);background:color-mix(in srgb, var(--primary-text-color) 4%, var(--card-background-color))"><div style="background:linear-gradient(135deg,#546e7a,#37474f);padding:12px 14px;color:#fff"><div style="display:flex;align-items:center;gap:10px"><span style="width:38px;height:38px;border-radius:19px;flex:none;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.18)">' + ic('mdi:update', 22) + '</span><div style="min-width:0;flex:1"><div style="font-size:17px;font-weight:800;letter-spacing:.3px;line-height:1.1">' + e(this._c.title || 'Mises à jour') + '</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">' + e(this._busy ? 'Actualisation en cours…' : (upd || 'Touche une tuile pour y aller')) + '</div></div>' + (this._c.show_quota === false ? '' : ghp) + '</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">' + (this._c.show_refresh === false ? '' : bb('all', this._busy ? '…' : 'Actualiser', 'mdi:refresh', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_purge === false ? '' : bb('purge', 'Purger', 'mdi:delete-sweep-outline', 'rgba(255,255,255,.18)', this._busy)) + (this._c.show_restart === false ? '' : bb('restart', 'Redémarrer', 'mdi:restart', 'rgba(255,152,0,.55)', this._busy)) + '</div></div><div style="padding:10px 12px">'
       + '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px">' + t1 + t2 + t3 + t4 + '</div>'
-      + this._nextRestart(e, circ, mx)
       + (this._msg ? '<div style="margin-top:8px;padding:6px 10px;border-radius:10px;font-size:11.5px;color:var(--primary-text-color);background:color-mix(in srgb, ' + (this._msg.ok ? MH.GRN : MH.RED) + ' 14%, transparent)">' + e(this._msg.text) + '</div>' : '') + '</div></div>';
   }
   _flash(ok, text) {
@@ -1179,7 +1155,6 @@ class MajHeaderCard extends HTMLElement {
       if (window.__majTok) window.__majTok.t = 0;
       if (window.__majMkt) window.__majMkt._rp = null;
       this._deep('maj-updates-card').forEach(c => { try { c._render(); } catch (er) { } });
-      this._rs(true);
       out.push('MAJ en attente');
       const de = this._find('maj-deprec-card'), he = this._find('maj-histo-card'), pe = this._find('maj-prerelease-card');
       const jobs = [];
@@ -1236,14 +1211,13 @@ class MajHeaderCard extends HTMLElement {
     else if (a === 'all') this._all();
     else if (a === 'purge') this._purge();
     else if (a === 'restart') this._restart();
-    else if (a === 'plan') { history.pushState(null, '', '/config/blueprint/dashboard'); window.dispatchEvent(new CustomEvent('location-changed', { detail: { replace: false } })); }
     else if (a === 'rl') { this._gt = 0; this._rl(); }
   }
 }
 if (!customElements.get('maj-header-card')) customElements.define('maj-header-card', MajHeaderCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_refresh", "selector": {"boolean": {}}, "default": true}, {"name": "show_purge", "selector": {"boolean": {}}, "default": true}, {"name": "show_restart", "selector": {"boolean": {}}, "default": true}, {"name": "show_next_restart", "selector": {"boolean": {}}, "default": true}, {"name": "confirm_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_quota": "Afficher le quota GitHub", "show_refresh": "Bouton Actualiser", "show_purge": "Bouton Purger", "show_restart": "Bouton Redémarrer", "show_next_restart": "Prochain redémarrage planifié", "confirm_restart": "Demander confirmation avant de redémarrer"}, hlp = {"title": "Laisser vide pour « Mises à jour »", "confirm_restart": "La configuration est toujours vérifiée avant le redémarrage"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "show_quota", "selector": {"boolean": {}}, "default": true}, {"name": "show_refresh", "selector": {"boolean": {}}, "default": true}, {"name": "show_purge", "selector": {"boolean": {}}, "default": true}, {"name": "show_restart", "selector": {"boolean": {}}, "default": true}, {"name": "confirm_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_quota": "Afficher le quota GitHub", "show_refresh": "Bouton Actualiser", "show_purge": "Bouton Purger", "show_restart": "Bouton Redémarrer", "confirm_restart": "Demander confirmation avant de redémarrer"}, hlp = {"title": "Laisser vide pour « Mises à jour »", "confirm_restart": "La configuration est toujours vérifiée avant le redémarrage"};
   if (!customElements.get('maj-header-card-editor')) customElements.define('maj-header-card-editor', window.__majEditor(sch, lab, hlp));
   MajHeaderCard.getConfigElement = () => document.createElement('maj-header-card-editor');
 })();
@@ -1263,7 +1237,8 @@ class MajUpdatesCard extends HTMLElement {
   set hass(h) {
     this._hass = h;
     const sig = Object.keys(h.states).filter(id => id.indexOf('update.') === 0).map(id => { const s = h.states[id], a = s.attributes || {}; return id + '|' + s.state + '|' + a.installed_version + '|' + a.latest_version + '|' + a.in_progress + '|' + a.update_percentage + '|' + a.skipped_version; }).join(';') + '#' + (h.entities ? Object.keys(h.entities).length : 0) + '#' + ((h.states['sensor.scheduled_installs_update_manager'] || {}).last_updated || '') + '#' + (window.__majF || '') + (window.__majS || '');
-    if (sig === this._sig && this._root) return;
+    /* la date du prochain redémarrage change aussi sans nouvelle mise à jour */
+    if (sig === this._sig && this._root) { const R = window.__majRep; if (R && window.__majRepRun && Date.now() - R.t > 300000) window.__majRepRun(); return; }
     this._sig = sig;
     this._render();
   }
@@ -1627,13 +1602,21 @@ const build = (variables, hass) => {
   const RSN = { 'Deprecated by the owner': 'Abandonné par l’auteur', 'Repository is no longer maintained': 'Dépôt plus maintenu', 'Repository is archived': 'Dépôt archivé', 'Request from author': 'Retiré à la demande de l’auteur', 'No activity in the repository for over two years': 'Aucune activité depuis plus de 2 ans' };
   const rsn = t => RSN[t] || (/no longer exists/.test(t) ? 'Dépôt supprimé par l’auteur' : t);
   const KN = { '157618389': ['thomasloven/hass-fontawesome', 'Deprecated by the owner'], '163363577': ['custom-cards/bar-card', 'Repository is no longer maintained'], '173955605': ['custom-cards/spotify-card', 'Repository is no longer maintained'], '194824532': ['Imbuzi/meteo-france-weather-card', 'no longer exists'], '196605143': ['RobHofmann/HomeAssistant-PhilipsAndroid2014', 'Repository is archived'], '258012818': ['vigonotion/hass-simpleicons', 'Repository is archived'], '269011342': ['Deejayfool/hass-shutter-card', 'Request from author'], '277068969': ['ricardoquecria/caule-themes-pack-1', 'No activity in the repository for over two years'], '366482637': ['AitorDB/home-assistant-sun-card', 'Repository is archived'], '449218690': ['rautesamtr/thermal_comfort_icons', 'No activity in the repository for over two years'], '458237432': ['meichthys/uptime_kuma', 'Repository is archived'], '488086721': ['Makin-Things/platinum-weather-card', 'No activity in the repository for over two years'], '573233876': ['Sian-Lee-SA/Home-Assistant-Switch-Manager', 'Deprecated by the owner'], '618101233': ['YorkshireIoT/ha-google-fit', 'Repository is archived'], '639953950': ['flixlix/energy-period-selector-plus', 'No activity in the repository for over two years'], '665501829': ['mlamberts78/weather-chart-card', 'Deprecated by the owner'], '779268034': ['chaptergy/homeassistant-theme-dark-pastel', 'Repository is archived'] };
+  const nextTxt = iso => {
+    const d = new Date(iso), day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(), n = Math.round((day(d) - day(new Date())) / 86400000);
+    return (n === 0 ? (d.getHours() >= 18 ? 'ce soir' : 'aujourd’hui') : n === 1 ? 'demain' : d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + ' à\u00a0' + d.getHours() + '\u00a0h\u00a0' + String(d.getMinutes()).padStart(2, '0');
+  };
   const repBlock = kind => {
     const is = REP.d || [];
     if (kind === 'restart') {
       const rs = is.filter(i => String(i.issue_id).indexOf('restart_required') >= 0 && !i.ignored);
-      if (!rs.length) return '';
-      const names = rs.map(i => String(i.title || '').replace(/^Restart required for /i, '')).filter((x, k, arr) => arr.indexOf(x) === k);
-      return `<div style="display:flex;align-items:flex-start;gap:10px;margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb, ${AMB} 14%, transparent);border:1px solid color-mix(in srgb, ${AMB} 40%, transparent)">${circ(AMB, 'mdi:restart-alert', 30)}<div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:800;color:var(--primary-text-color)">Redémarrage de Home Assistant requis</div><div style="font-size:11px;color:var(--secondary-text-color);margin-top:1px">Des mises à jour déjà installées ne sont pas encore actives.</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px">${names.map(x => chip(x, AMB)).join('')}</div></div></div>`;
+      /* prochain passage : calculé par l'intégration à partir des automatisations qui redémarrent HA */
+      const ri = v.show_next_restart !== false ? REP.ri : null, au = ri && ri.automation, nx = au && ri.next ? nextTxt(ri.next) : '';
+      const nm = i => { const ph = i.translation_placeholders || {}; return String(i.title || '').replace(/^Restart required for /i, '') || ph.name || i.issue_domain || i.domain || ''; };
+      const names = (REP.ri && REP.ri.pending && REP.ri.pending.length ? REP.ri.pending : rs.map(nm)).filter((x, k, arr) => x && arr.indexOf(x) === k);
+      if (!rs.length) return nx ? `<div data-rs style="display:flex;align-items:center;gap:6px;margin:8px 2px 2px;font-size:11.5px;line-height:1.3;color:var(--secondary-text-color)">${ic('mdi:restart', 16)}<span style="min-width:0">Prochain redémarrage : <b>${esc(nx)}</b>${au.conditional ? ', seulement si nécessaire' : ''}</span></div>` : '';
+      const C = au ? BLU : AMB, off = 'Des mises à jour déjà installées ne sont pas encore actives' + (ri && !au ? ', et aucun redémarrage n’est planifié.' : '.');
+      return `<div data-rs style="display:flex;align-items:flex-start;gap:10px;margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:color-mix(in srgb, ${C} 14%, transparent);border:1px solid color-mix(in srgb, ${C} 40%, transparent)">${circ(C, 'mdi:restart-alert', 30)}<div style="min-width:0;flex:1"><div style="font-size:12.5px;font-weight:800;color:var(--primary-text-color)">${nx ? 'Prochain redémarrage : ' + esc(nx) : au ? 'Redémarrage de Home Assistant planifié' : 'Redémarrage de Home Assistant requis'}</div><div style="font-size:11px;color:var(--secondary-text-color);margin-top:1px">${off}</div><div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px">${names.map(x => chip(x, C)).join('')}</div>${ri && !au ? `<div style="display:flex;margin-top:8px">${btn('nav', 'rsplan', 'Planifier', 'mdi:calendar-clock', BLU, 'data-url="/config/blueprint/dashboard"')}</div>` : ''}</div></div>`;
     }
     const rm = is.filter(i => String(i.issue_id).indexOf('removed_') === 0 && i.domain === 'marketplace');
     if (!rm.length) return '';
@@ -1654,8 +1637,10 @@ const build = (variables, hass) => {
     if (REP.p || Date.now() - REP.t < 60000) return;
     REP.p = true;
     const fin = () => { REP.t = Date.now(); REP.p = false; deep(document, '[data-rep]', []).forEach(x => { x.innerHTML = repBlock(x.getAttribute('data-rep')); }); };
-    try { hass.callWS({ type: 'repairs/list_issues' }).then(r => { REP.d = (r && r.issues) || []; fin(); }).catch(() => { REP.d = REP.d || []; fin(); }); } catch (x) { REP.p = false; REP.t = Date.now(); }
+    const ask = m => { try { return Promise.resolve(hass.callWS(m)).catch(() => null); } catch (x) { return Promise.resolve(null); } };
+    Promise.all([ask({ type: 'repairs/list_issues' }), ask({ type: 'maj_watch/restart' })]).then(r => { REP.d = r[0] ? r[0].issues || [] : REP.d || []; REP.ri = r[1] && Array.isArray(r[1].pending) ? r[1] : null; fin(); });
   };
+  window.__majRepRun = fetchRep;
   const { COMP, PRIM } = window.__majPairs(hass, v.auto_pairs !== false);
   const list = Object.keys(hass.states).filter(id => id.indexOf('update.') === 0).map(id => hass.states[id]).filter(s => s.state === 'on' || (s.attributes && s.attributes.in_progress)).sort((a, b) => ((b.attributes.in_progress ? 1 : 0) - (a.attributes.in_progress ? 1 : 0)) || String(a.attributes.friendly_name || a.entity_id).localeCompare(String(b.attributes.friendly_name || b.entity_id)));
   const PRE_RX = /^v?\d+(?:[.]\d+)+[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
@@ -1953,7 +1938,7 @@ const build = (variables, hass) => {
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}, {"name": "show_next_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées", "show_next_restart": "Afficher le prochain redémarrage planifié"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
   if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();

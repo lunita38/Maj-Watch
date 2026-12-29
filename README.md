@@ -136,19 +136,20 @@ Projets abandonnés, Dépréciations et Tendances gardent un élément par ligne
 ## Prochain redémarrage
 
 Une intégration installée ou mise à jour n'est active qu'après un redémarrage de Home Assistant.
-La carte En-tête indique, sous les tuiles, **quand aura lieu le prochain redémarrage** et **ce qui l'attend**
-(réparations « redémarrage requis » du marketplace ou de HACS).
+La carte Mises à jour indique, dans son bandeau de redémarrage, **quand aura lieu le prochain redémarrage** et **ce qui l'attend**
+(réparations « redémarrage requis » du marketplace ou de HACS). Quand rien ne l'attend, la date tient sur une ligne discrète.
 
 Rien à régler : MAJ Watch cherche les automatisations actives qui redémarrent Home Assistant et calcule leur prochain passage.
 Déclencheurs reconnus : une heure fixe (avec ses jours), une entrée date/heure, le début d'un planning (`schedule`).
 Les autres déclencheurs (une température, par exemple) n'ont pas de date prévisible et sont ignorés.
-L'option `show_next_restart` masque cette ligne.
+Si rien n'est planifié alors qu'un redémarrage est requis, le bandeau le dit et propose « Planifier ».
+L'option `show_next_restart` masque la date (le bandeau « Redémarrage requis » reste).
 
 ### Blueprint « Redémarrage planifié si nécessaire »
 
 Pour regrouper les redémarrages au lieu d'en faire un par mise à jour, l'intégration installe un modèle d'automatisation :
 Paramètres → Automatisations et scènes → Blueprints → « Redémarrage planifié si nécessaire (MAJ Watch) » → Créer une automatisation
-(ou le bouton « Planifier » de la carte).
+(ou le bouton « Planifier » du bandeau).
 
 | Réglage | Défaut | Effet |
 |---|---|---|
@@ -224,8 +225,8 @@ Elles fonctionnent en thème clair comme en thème sombre.
 
 | Carte | Type | Rôle |
 |---|---|---|
-| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), prochain redémarrage planifié et ce qui l'attend, quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
-| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. |
+| En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
+| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. Prochain redémarrage planifié et ce qui l'attend. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. Application et intégration liées sur une seule ligne, recherche par nom, conteneurs Dockhand. |
@@ -240,10 +241,10 @@ Elles fonctionnent en thème clair comme en thème sombre.
 |---|---|---|---|
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
-| En-tête | `show_next_restart` | `true` | Affiche le prochain redémarrage planifié et les éléments qui l'attendent. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
 | Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `read`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
+| Mises à jour | `show_next_restart` | `true` | Affiche la date du prochain redémarrage planifié. |
 | Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
 | Mises à jour | `pair_order` | `app` | Ordre de « Installer les deux » : `app` (application d'abord) ou `integration`. |
 | Mises à jour, Pré-versions, Historique | `show_translate` | `true` | Boutons de traduction des changelogs (entités `ai_task`). |
