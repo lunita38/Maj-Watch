@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.11.1
 
 ### Ajouté
 - **Mises à jour : intégrations concernées par le redémarrage** : une seule liste, repliée par défaut, remplace les pastilles du bandeau. Elle distingue les intégrations déjà installées mais pas encore actives (coche verte) et celles qu'Update Manager installera avant le redémarrage (horloge et heure). Les cartes, applications et firmwares, qui n'ont pas besoin du redémarrage, n'y figurent pas.

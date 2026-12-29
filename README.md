@@ -17,10 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.11.0
+## Dernière version : 1.11.1
 
-- **Prochain redémarrage** : le bandeau « Redémarrage requis » de la carte Mises à jour indique la date du prochain redémarrage planifié et les intégrations qui l'attendent.
-- **Blueprint « Redémarrage planifié si nécessaire »** fourni avec l'intégration, pour regrouper les redémarrages.
+- **Bandeau de redémarrage** : une seule liste, repliée par défaut, montre les intégrations déjà installées mais pas encore actives et celles qu'Update Manager installera avant le prochain redémarrage.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
