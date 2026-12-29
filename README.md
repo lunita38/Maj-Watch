@@ -12,7 +12,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 **Facultatif, hors Home Assistant de base :**
 - un jeton GitHub en lecture seule (60 à 5 000 requêtes par heure, indicateurs de dépôt) ;
-- Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête » ;
+- Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête », et pour lister les installations prévues avant le prochain redémarrage ;
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
@@ -144,7 +144,9 @@ Rien à régler : MAJ Watch cherche les automatisations actives qui redémarrent
 Déclencheurs reconnus : une heure fixe (avec ses jours), une entrée date/heure, le début d'un planning (`schedule`).
 Les autres déclencheurs (une température, par exemple) n'ont pas de date prévisible et sont ignorés.
 Si rien n'est planifié alors qu'un redémarrage est requis, le bandeau le dit et propose « Planifier ».
-L'option `show_next_restart` masque la date (le bandeau « Redémarrage requis » reste).
+Avec Update Manager, le bandeau liste aussi **toutes les mises à jour qui seront installées avant ce redémarrage** (heure, nom, version) ;
+une icône signale les intégrations qui ne seront actives qu'après. Un appui replie la liste.
+L'option `show_next_restart` masque la date et cette liste (le bandeau « Redémarrage requis » reste).
 
 ### Blueprint « Redémarrage planifié si nécessaire »
 

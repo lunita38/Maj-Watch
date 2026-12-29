@@ -1,5 +1,10 @@
 # Journal des versions
 
+## Non publié
+
+### Ajouté
+- **Mises à jour : installations prévues avant le redémarrage** : le bandeau « Prochain redémarrage » liste toutes les mises à jour qu'Update Manager installera avant, avec l'heure et la version. Une icône signale les intégrations qui ne seront actives qu'après le redémarrage. La liste se replie d'un appui.
+
 ## 1.11.0
 
 ### Ajouté
