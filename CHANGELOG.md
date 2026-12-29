@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.11.0
 
 ### Ajouté
 - **Mises à jour : prochain redémarrage de Home Assistant** : le bandeau « Redémarrage requis » indique maintenant la date du prochain redémarrage planifié, avec les intégrations qui l'attendent ; quand rien ne l'attend, la date tient sur une ligne. L'automatisation qui redémarre Home Assistant est trouvée toute seule, qu'elle soit déclenchée à une heure fixe, par une entrée date/heure ou par un planning. Sans automatisation, le bandeau le dit et propose « Planifier ». Option `show_next_restart`.

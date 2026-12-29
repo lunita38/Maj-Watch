@@ -17,9 +17,10 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.10.5
+## Dernière version : 1.11.0
 
-- **Historique : fin du blocage au chargement.** Les paires application + intégration ne sont plus recalculées pour chaque ligne (calcul au carré), le détail d'une ligne n'est construit qu'à l'ouverture et 150 lignes au plus sont affichées d'un coup (bouton « Afficher plus »).
+- **Prochain redémarrage** : le bandeau « Redémarrage requis » de la carte Mises à jour indique la date du prochain redémarrage planifié et les intégrations qui l'attendent.
+- **Blueprint « Redémarrage planifié si nécessaire »** fourni avec l'intégration, pour regrouper les redémarrages.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
