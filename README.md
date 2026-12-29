@@ -12,15 +12,14 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 **Facultatif, hors Home Assistant de base :**
 - un jeton GitHub en lecture seule (60 à 5 000 requêtes par heure, indicateurs de dépôt) ;
-- Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête » ;
+- Update Manager (intégration personnalisée) pour que « Lu » déclare une mise à jour « prête », et pour lister les installations prévues avant le prochain redémarrage ;
 - Spook, pour les icônes `spook:` des cartes ;
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.11.0
+## Dernière version : 1.11.1
 
-- **Prochain redémarrage** : le bandeau « Redémarrage requis » de la carte Mises à jour indique la date du prochain redémarrage planifié et les intégrations qui l'attendent.
-- **Blueprint « Redémarrage planifié si nécessaire »** fourni avec l'intégration, pour regrouper les redémarrages.
+- **Bandeau de redémarrage** : une seule liste, repliée par défaut, montre les intégrations déjà installées mais pas encore actives et celles qu'Update Manager installera avant le prochain redémarrage.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -144,7 +143,9 @@ Rien à régler : MAJ Watch cherche les automatisations actives qui redémarrent
 Déclencheurs reconnus : une heure fixe (avec ses jours), une entrée date/heure, le début d'un planning (`schedule`).
 Les autres déclencheurs (une température, par exemple) n'ont pas de date prévisible et sont ignorés.
 Si rien n'est planifié alors qu'un redémarrage est requis, le bandeau le dit et propose « Planifier ».
-L'option `show_next_restart` masque la date (le bandeau « Redémarrage requis » reste).
+Un appui sur le bandeau ouvre la liste des intégrations concernées : **installées** mais pas encore actives (coche verte) et,
+avec Update Manager, **prévues avant ce redémarrage** (horloge et heure). Les mises à jour qui n'ont pas besoin du redémarrage n'y figurent pas.
+L'option `show_next_restart` masque la date et les intégrations prévues (le bandeau « Redémarrage requis » reste).
 
 ### Blueprint « Redémarrage planifié si nécessaire »
 
