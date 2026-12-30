@@ -71,9 +71,10 @@ window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|ru
     if (!items || !items.length) return '';
     const B = 'hsl(205, 85%, 55%)', us = items.map(x => url(x, x.repo)).filter((z, i, l) => z && l.indexOf(z) === i), pr = us.filter(z => /[/]issues[/](?:\d|new)|[/]discussions/.test(z)), ls = (pr.length ? pr : us).slice(0, 2);
     const lab = z => { const m = /[/](?:issues|discussions)[/](\d+)/.exec(z); return m ? 'Répondre à #' + m[1] : 'Donner ton avis sur GitHub'; };
-    /* un appui ajoute la tâche, un deuxième la retire ; une fois cochée, le bouton indique « Avis donné » */
-    const cur = tk && window.__majTasks.fbOf(tk.k, tk.ver), E = window.__majE, V = cur && cur.done ? 'hsl(135, 55%, 42%)' : 'hsl(262, 60%, 58%)';
-    const tb = !tk ? '' : '<span ' + (tk.mode === 'maj' ? 'data-maj="fbt" data-mid="' : 'data-act="fbt" data-k="') + E(tk.k) + '" data-ver="' + E(tk.ver) + '" data-nm="' + E(tk.name) + '" data-q="' + E(items[0].q) + '" data-u="' + E(ls[0] || '') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (cur ? '#fff' : 'color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color))') + ';background:' + (cur ? V : 'color-mix(in srgb, ' + V + ' 14%, transparent)') + ';border:1px solid color-mix(in srgb, ' + V + ' 30%, transparent)"><ha-icon icon="' + (cur ? 'mdi:check' : 'mdi:clipboard-plus-outline') + '" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon>' + (cur ? (cur.done ? 'Avis donné' : 'En tâche') : 'Ajouter en tâche') + '</span>';
+    /* demande déjà en tâche (ou avis déjà donné) : la tâche suffit, l'encart disparaît */
+    if (tk && window.__majTasks.fbOf(tk.k, tk.ver)) return '';
+    const E = window.__majE, V = 'hsl(262, 60%, 58%)';
+    const tb = !tk ? '' : '<span ' + (tk.mode === 'maj' ? 'data-maj="fbt" data-mid="' : 'data-act="fbt" data-k="') + E(tk.k) + '" data-ver="' + E(tk.ver) + '" data-nm="' + E(tk.name) + '" data-q="' + E(items[0].q) + '" data-u="' + E(ls[0] || '') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + V + ' 30%, transparent)"><ha-icon icon="mdi:clipboard-plus-outline" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon>Ajouter en tâche</span>';
     return '<div data-fbk style="margin:6px 0;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + B + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">L’auteur demande ton avis</div>' + items.slice(0, 3).map(x => '<div style="font-size:12px;line-height:1.4;padding:1px 0;color:var(--primary-text-color);overflow-wrap:anywhere">« ' + window.__majE(x.q) + ' »</div>').join('') + (ls.length || tb ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + ls.map(z => btn(z, lab(z))).join('') + tb + '</div>' : '') + '</div>';
   };
   window.__majFbkTip = 'Le changelog demande aux utilisateurs de tester ou de donner leur avis.';
@@ -984,13 +985,20 @@ T.add = (k, ver, name, txt, ex) => {
   T.s[id] = Object.assign({ k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) }, ex);
   const set = {}; set[id] = T.s[id]; T.patch(set, []);
 };
-/* tâche « donner mon avis » d'une version : ajoutée, retirée ou rouverte en un appui */
+/* tâche « donner mon avis » d'une version : ajoutée depuis l'encart, retirée depuis la tâche (l'encart revient alors) */
 T.fbOf = (k, ver) => T.of(k).filter(x => x.fb && x.ver === String(ver || '').trim().slice(0, 60))[0];
 T.fbTap = el => {
-  const g = n => el.getAttribute(n) || '', k = g('data-k') || g('data-mid'), ver = g('data-ver'), cur = T.fbOf(k, ver);
-  if (cur) { if (cur.done) { T.done(cur.id); window.__majToast('Tâche rouverte'); } else { T.del(cur.id); window.__majToast('Tâche retirée'); } return; }
+  const g = n => el.getAttribute(n) || '', k = g('data-k') || g('data-mid'), ver = g('data-ver');
+  if (T.fbOf(k, ver)) return;
   T.add(k, ver, g('data-nm'), 'Donner mon avis : « ' + g('data-q') + ' »', { fb: 1, u: g('data-u') });
   window.__majToast('Ajouté à tes tâches');
+};
+T.fbDel = id => { T.del(id); window.__majToast('Tâche retirée'); };
+/* boutons d'une tâche « donner mon avis » */
+T.fbBtns = (x, mode) => {
+  if (!x.fb || x.done) return '';
+  const b = (act, i, t, c, ex) => '<span ' + mAtt(mode, act, x.id, ex) + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:color-mix(in srgb, ' + c + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + c + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + c + ' 30%, transparent)">' + mIc(i, 14) + t + '</span>';
+  return '<div data-fbt style="display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 3px">' + (/^https:[/][/]github[.]com[/]/.test(x.u || '') ? b('open', 'mdi:github', 'Ouvrir GitHub', 'hsl(205, 85%, 55%)', ' data-url="' + window.__majE(x.u) + '"') : '') + b('fbdel', 'mdi:close', 'Ne plus donner mon avis', 'hsl(220, 10%, 55%)') + '</div>';
 };
 T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; const set = {}; set[id] = x; T.patch(set, []); };
 T.del = id => { delete T.s[id]; T.patch({}, [id]); };
@@ -1022,11 +1030,11 @@ window.__majTaskBtn = (key, ver, name, mode) => {
   const n = T.of(key).filter(x => !x.done).length;
   return '<span ' + mAtt(mode, 'task', key, ' data-ver="' + window.__majE(ver) + '" data-nm="' + window.__majE(name) + '"') + ' title="Ajouter une tâche pour cette version" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:2px;height:18px;padding:0 ' + (n ? '6px 0 4px' : '0') + ';' + (n ? '' : 'width:22px;') + 'border-radius:9px;box-sizing:border-box;font-size:10px;font-weight:800;color:' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ';background:' + (n ? 'color-mix(in srgb, hsl(262, 60%, 58%) 16%, transparent)' : 'transparent') + ';border:1px solid color-mix(in srgb, ' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ' 45%, transparent)">' + mIc('mdi:clipboard-check-outline', 13) + (n ? n : '') + '</span>';
 };
-window.__majTaskHtml = (key, mode) => {
-  const ts = T.of(key).filter(x => !x.done);
+window.__majTaskHtml = (key, mode, only) => {
+  const ts = T.of(key).filter(x => !x.done && (!only || x.id === only));
   if (!ts.length) return '';
   const V = 'hsl(262, 60%, 58%)';
-  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + '</div>').join('') + '</div>';
+  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + T.fbBtns(x, mode) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + '</div>').join('') + '</div>';
 };
 
 /* Rangée d'actions : épingle, note, tâche, lu en boutons de 32 px avec libellé, sous la ligne */
@@ -1501,6 +1509,8 @@ const build = (variables, hass) => {
       window.__majTasks.edit(id, el.getAttribute('data-ver'), el.getAttribute('data-nm'));
     } else if (a === 'fbt') {
       window.__majTasks.fbTap(el);
+    } else if (a === 'fbdel') {
+      window.__majTasks.fbDel(id);
     } else if (a === 'tdone') {
       window.__majTasks.done(id);
     } else if (a === 'chk') {
@@ -2447,6 +2457,7 @@ class MajPreCard extends HTMLElement {
     if (a === 'readall') { window.__majReadAllRun(k, t.getAttribute('data-on') === '1', this._hass); return; }
     if (a === 'task') { window.__majTasks.edit(k, t.getAttribute('data-ver'), t.getAttribute('data-nm')); return; }
     if (a === 'fbt') { window.__majTasks.fbTap(t); return; }
+    if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
     if (a === 'tdone') { window.__majTasks.done(k); return; }
     if (a === 'tog') {
       const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
@@ -3304,6 +3315,9 @@ class MajHistoCard extends HTMLElement {
     if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
     if (a === 'elt') { this._el = { k: k, n: t.getAttribute('data-n') }; this._q = ''; this._f = 'all'; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.blur(); } this._render(); if (t.getAttribute('data-top')) this._root.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
     if (a === 'fbt') { window.__majTasks.fbTap(t); return; }
+    if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
+    if (a === 'tdone') { window.__majTasks.done(k); return; }
+    if (a === 'open') { window.open(t.getAttribute('data-url'), '_blank', 'noopener'); return; }
     if (a === 'eltx') { this._el = null; this._render(); return; }
     if (a === 'more') { this._lim = (this._lim || 150) + 150; this._render(); return; }
     if (a === 'qx') { this._q = ''; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.focus(); } this._render(); return; }
@@ -3460,9 +3474,11 @@ class MajHistoCard extends HTMLElement {
     /* détails d'un élément installé : points d'attention, changelog, lien */
     const det = x => {
       const fl = this._flags(x).filter(f => f[0] !== 'Avis demandé');
+      const fbT = x.fail || x.dock ? null : window.__majTasks.fbOf('upd:' + x.id, x.to);
       const who = x.who && x.auto ? '<div style="display:flex;align-items:center;gap:5px;margin-bottom:6px;font-size:11.5px;color:var(--secondary-text-color)"><span style="display:flex;color:' + mixC(MODES.aut[2]) + '">' + ic(MODES.aut[1], 15) + '</span><span>' + (x.who === 'self' ? 'Installée automatiquement par Home Assistant (mise à jour automatique activée sur cet élément)' : 'Installée automatiquement par ' + x.who) + '</span></div>' : '';
       return who + dockDet(x) + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
         + window.__majFbkHtml(this._fbk(x), (u, t) => '<span data-act="url" data-url="' + e(u) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:github', 14) + e(t) + '</span>', { k: 'upd:' + x.id, ver: x.to, name: x.name })
+        + (fbT ? '<div style="margin-bottom:6px">' + window.__majTaskHtml('upd:' + x.id, '', fbT.id) + '</div>' : '')
         + (x.fail ? '' : '<div style="padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Changelog' + (x.dock && !window.__majVn(x.to) ? '' : ' de la version ' + e(x.to)) + '</div><div data-notes="' + e(x.k) + '">' + (this._notes[x.k] ? this._notesHtml(this._notes[x.k]) : '') + '</div></div>')
         + (x.url ? '<div style="margin-top:6px"><span data-act="url" data-url="' + e(x.url) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:open-in-new', 14) + 'Notes complètes</span></div>' : '');
     };
@@ -4003,7 +4019,7 @@ class MajTasksCard extends HTMLElement {
           return '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;padding:4px 6px 4px 4px;border-radius:8px;border-left:3px solid ' + V + ';background:color-mix(in srgb, ' + V + ' 7%, transparent)' + (x.done ? ';opacity:.6' : '') + '">'
             + '<span data-act="done" data-k="' + e(x.id) + '" style="flex:none;cursor:pointer;touch-action:manipulation;margin-top:1px;width:18px;height:18px;border-radius:5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ' + V + ';background:' + (x.done ? V : 'transparent') + '">' + (x.done ? ic('mdi:check', 13) : '') + '</span>'
             + '<div style="flex:1;min-width:0"><div style="font-size:12px;line-height:1.35;color:var(--primary-text-color);white-space:pre-wrap;word-break:break-word' + (x.done ? ';text-decoration:line-through' : '') + '">' + e(x.txt) + '</div>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (two && k.indexOf('upd:') === 0 && h.states[x.k.slice(4)] ? chip(window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][0], window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][2]) : '') + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div>' + (/^https:[/][/]github[.]com[/]/.test(x.u || '') && !x.done ? '<div style="margin-top:5px"><span data-act="open" data-url="' + e(x.u) + '" style="cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mx(MK.BLU) + ';background:color-mix(in srgb, ' + MK.BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + MK.BLU + ' 30%, transparent)">' + ic('mdi:github', 14) + 'Ouvrir GitHub</span></div>' : '') + '</div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (two && k.indexOf('upd:') === 0 && h.states[x.k.slice(4)] ? chip(window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][0], window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][2]) : '') + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div>' + T.fbBtns(x) + '</div>'
             + '<span data-act="del" data-k="' + e(x.id) + '" title="Supprimer" style="flex:none;cursor:pointer;touch-action:manipulation;color:var(--secondary-text-color);display:flex;padding:2px">' + ic('mdi:delete-outline', 17) + '</span></div>';
         }).join('') + '</div>';
     });
@@ -4019,6 +4035,7 @@ class MajTasksCard extends HTMLElement {
     const a = t.getAttribute('data-act'), k = t.getAttribute('data-k'), T = window.__majTasks;
     if (a === 'f') { this._f = t.getAttribute('data-v'); this._render(); }
     else if (a === 'open') window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    else if (a === 'fbdel') T.fbDel(k);
     else if (a === 'done') T.done(k);
     else if (a === 'del') { if (window.confirm('Supprimer cette tâche ?')) T.del(k); }
     else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.patch({}, d.map(x => x.id)); } }

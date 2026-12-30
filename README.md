@@ -205,7 +205,7 @@ Le mot « breaking change » (et « rupture de compatibilité ») est surligné 
 
 Certains changelogs demandent aux utilisateurs de tester ou de donner leur avis sur GitHub (« please test and report any feedback », « feedback is welcome in #37 », « n'hésitez pas à signaler »). Les cartes **Mises à jour**, **Pré-versions** et **Historique** les repèrent : une pastille « Avis demandé » sur la ligne, un filtre du même nom, et dans le détail la phrase de l'auteur avec un bouton qui ouvre la bonne page GitHub (la discussion citée, sinon les issues du projet). Dans l'Historique, le filtre retrouve ce que tu viens d'installer et que l'auteur aimerait te voir commenter.
 
-À côté, **Ajouter en tâche** crée en un appui une tâche « Donner mon avis » liée à cette version ; un deuxième appui la retire. Dans la carte Tâches, elle garde un bouton « Ouvrir GitHub » ; une fois cochée, l'encart indique « Avis donné ».
+À côté, **Ajouter en tâche** crée en un appui une tâche « Donner mon avis » liée à cette version. L'encart disparaît alors : la tâche le remplace, avec ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis » (la tâche est retirée et l'encart revient). Une fois la tâche cochée, l'encart reste masqué.
 
 La détection repose sur des phrases courantes, en anglais et en français : une formulation inhabituelle peut passer inaperçue. Un simple remerciement (« thanks for the report ») n'est pas compté. Les conteneurs Dockhand ne sont pas analysés.
 
