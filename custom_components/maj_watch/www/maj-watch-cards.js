@@ -9,6 +9,96 @@ window.__majCfgSet = (tag, c) => { try { localStorage.setItem('majcfg_' + tag, J
 window.__majBrkRx = /breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit|incompatibilit/i;
 window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|rupture de compatibilit[ée]|incompatibilit[ée]s?)/gi, m => '<span style="display:inline-block;padding:0 6px;margin:0 1px;border-radius:6px;font-weight:900;letter-spacing:.2px;line-height:1.5;color:#fff;background:hsl(6, 85%, 50%);box-shadow:0 0 0 1px color-mix(in srgb, hsl(6, 85%, 50%) 50%, transparent)">' + m + '</span>');
 
+/* demandes de retour aux utilisateurs dans un changelog : [{ q: phrase, u: lien GitHub ou '' }], 3 au plus.
+   Phrase par phrase : un remerciement ou « reported by » ne suffit pas, il faut une vraie demande. */
+{
+  const ASK = [
+    /\bplease\b[^.]{0,60}?\b(?:test|report|open (?:an?|new) |file an? |raise an? |create an? |submit|share|comment|vote|leave|give|provide|let (?:me|us) know|tell (?:me|us)|reach out)/i,
+    /\blet (?:me|us) know\b/i,
+    /\b(?:tell|show) us (?:what|how|if|about)\b/i,
+    /\bfeedback\b[^.]{0,30}?\b(?:is|are|would be|always|very|most|much|highly)? ?(?:welcome|appreciated|wanted|needed|requested|helps|helpful)\b/i,
+    /\b(?:appreciate|welcome|looking for|love|need|want|share|send|give|leave|provide|report|collect|gather|await|seeking)(?:ing)? (?:for )?(?:to hear )?(?:any |some |your |more |early |all |user |further |community |us |me |to get |to have )*(?:feedback|thoughts|opinions?|testers)\b/i,
+    /\byour (?:feedback|thoughts|opinion|input) (?:on|in|about|is|here|via|at)\b/i,
+    /\b(?:beta )?testers? (?:are )?(?:wanted|needed|welcome)\b|\bhelp wanted\b/i,
+    /\bhelp (?:us|me) (?:to )?(?:test|improve|translate|decide|confirm|by)\b/i,
+    /\bfeel free to (?:open|report|comment|share|submit|create|file|leave|test|reach|contribute)\b/i,
+    /(?:\bif\b|\byou can\b|\bconsider\b)[^.]{0,120}?\b(?:open(?:ing)?|fil(?:e|ing)|rais(?:e|ing)|creat(?:e|ing)|submit(?:ting)?) (?:an?|new)(?: new)?(?: github| feature| bug)? (?:issues?|discussions?|bug reports?|tickets?|request)\b/i,
+    /^(?:open|file|raise|create|submit) (?:an?|new)(?: new)?(?: github| bug)? (?:issues?|discussions?|bug reports?|tickets?)\b[^.]{0,80}?\b(?:if|with|for|when|on)\b/i,
+    /(?:^|[-—:,;(] ?|\band )report (?:any(?:thing)?|it|them|back|bugs?|issues?|problems?|what|your)\b/i,
+    /\b(?:take|answer|fill (?:in|out)) (?:the|our|this|a) (?:short |quick )?(?:survey|poll)\b|\bvote (?:in|on|for) (?:the|our|this|your)\b|\bupvote\b/i,
+    /\bjoin (?:the|our) discussion\b|\bwhat do you think\b|\bwe(?:'|’)d (?:love|like) to (?:hear|know)\b|\bwould love to hear\b/i,
+    /\b(?:vos|tes|ton|votre|tous?|toutes?) (?:les )?(?:retours?|avis|commentaires?|remarques?)\b[^.]{0,60}?(?:bienvenus?|appréciés?|précieux|utiles?|intéress|aide|sur|ici|dans|attendus?)/i,
+    /\b(?:retours?|avis|commentaires?|testeurs?)\b[^.]{0,30}?\b(?:bienvenus?|appréciés?|recherchés?|demandés?|attendus?|souhaités?)\b/i,
+    /n(?:'|’)h[ée]site(?:z|s)? pas (?:à|a) [^.]{0,40}?(?:signaler|ouvrir|commenter|tester|donner|partager|remonter|faire)/i,
+    /\bmerci (?:de|d(?:'|’)) ?(?:me |nous |bien vouloir )*(?:tester|signaler|remonter|ouvrir|donner|partager|faire|confirmer|dire)/i,
+    /\b(?:dites|dis)[- ](?:moi|nous)\b|\b(?:signale[zr]?|remonte[zr]?)(?:[- ](?:moi|nous|le|les|la))?[^.]{0,50}?\b(?:sur github|issues?|ticket|tout probl|tout bug|toute anomalie)/i,
+    /\b(?:ouvrez|ouvre|créez|crée) (?:une?|un) (?:nouvelle? )?(?:issue|ticket|discussion)\b/i
+  ];
+  const GEN = /\bplease (?:open|file|report|submit)[^.]{0,20}?\b(?:repair|config)\b/i;
+  const C = new Map();
+  const LK = /https?:[/][/]github[.]com[/][\w.-]+[/][\w.-]+[/](?:issues|discussions)[^\s)\]>"'`*,]*/i;
+  const plain = l => l.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/https?:[/][/]\S+/g, '').replace(/[*`]{1,3}|__/g, '').replace(/^[\s>#+-]+/, '').replace(/\s+/g, ' ').trim();
+  const scan = md => {
+    const out = [], seen = {}; let code = false, sec = '';
+    String(md).replace(/<!--[^]*?-->/g, '').split(/\r?\n/).forEach(l0 => {
+      if (/^\s*(```|~~~)/.test(l0)) { code = !code; return; }
+      if (code || out.length >= 3) return;
+      const hd = /^\s*#{1,6}\s*[^\w[]*\[?\s*(?:version|release)?\s*([vV]?\d+[.]\d+(?:[.]\d+)*(?:[-+._]?(?:alpha|beta|rc|pre|preview|dev|a|b)[.-]?\d*)?)(?![\w])/i.exec(l0);
+      if (hd) sec = hd[1];
+      if (l0.length < 12) return;
+      const t = plain(l0);
+      const hit = t.split(/(?<=[.!?])\s+(?=\S)/).filter(s => !GEN.test(s) && ASK.some(r => r.test(s)));
+      if (!hit.length) return;
+      let q = hit.join(' '); if (q.length > 260) q = q.slice(0, 257).replace(/\s+\S*$/, '') + '…';
+      if (seen[q]) return; seen[q] = 1;
+      const lk = LK.exec(l0), nb = lk ? null : /(?:^|[\s([])#(\d+)\b/.exec(hit.join(' '));
+      out.push({ q: q, u: lk ? lk[0].replace(/[.;:]+$/, '') : '', n: nb ? nb[1] : '', v: sec });
+    });
+    return out;
+  };
+  window.__majFbk = md => {
+    if (!md) return [];
+    let r = C.get(md);
+    if (!r) {
+      const fr = window.__majFr(md);
+      r = scan(fr); if (!r.length && fr !== md) r = scan(md);
+      if (C.size > 1500) C.clear();
+      C.set(md, r);
+    }
+    return r;
+  };
+  /* une demande faite pour une pré-version n'a plus d'intérêt quand la version normale est sortie.
+     known = versions connues de l'élément (installée, disponible, stable), pre = la version est-elle encore une pré-version sur GitHub (undefined : inconnu) */
+  const PRE = /^[vV]?\d+(?:[.]\d+)*[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
+  const num = v => { const m = /^[vV]?(\d+(?:[.]\d+)*)/.exec(String(v == null ? '' : v).trim()); return m ? m[1].split('.').map(Number) : null; };
+  const cmp = (x, y) => { const a = num(x), b = num(y); if (!a || !b) return null; for (let i = 0; i < Math.max(a.length, b.length); i++) { const p = a[i] || 0, q = b[i] || 0; if (p !== q) return p > q ? 1 : -1; } return 0; };
+  window.__majFbkOld = (ver, known) => PRE.test(String(ver || '').trim()) && (known || []).some(k => { const c = k ? cmp(k, ver) : null; return c !== null && (c > 0 || (c === 0 && !PRE.test(k))); });
+  window.__majFbkKeep = (list, ver, known, pre) => !list.length ? list : list.filter(x => {
+    const v = x.v || ver, kn = (known || []).concat([ver]);
+    if (window.__majFbkOld(v, kn)) return false;
+    /* « the release candidate for 3.0.0 is out » : sans objet une fois la 3.0.0 sortie */
+    const t = /\b(?:release candidate|rc|beta|alpha|pre-?release|preview)\b[^.]{0,20}?\b[vV]?(\d+[.]\d+(?:[.]\d+)?)(?![\w.-]*(?:alpha|beta|rc))/i.exec(x.q);
+    if (t && kn.some(k => k && !PRE.test(k) && cmp(k, t[1]) >= 0 && !(k === ver && pre))) return false;
+    /* version au numéro normal publiée d'abord en pré-version, puis promue */
+    if (!PRE.test(v) && /^pre-?release\b|\bbefore (?:the )?(?:final|stable|promot|general)/i.test(x.q) && (pre === false || kn.some(k => k && cmp(k, v) > 0))) return false;
+    return true;
+  });
+  /* lien d'une demande : celui de la phrase, sinon le numéro cité, sinon les issues du projet */
+  const url = (x, repo) => x.u || (repo ? 'https://github.com/' + repo + '/issues' + (x.n ? '/' + x.n : '') : '');
+  /* encart commun aux trois cartes ; btn(url, texte) rend un bouton de la carte ; tk = { k, ver, name, mode } pour l'ajout en tâche */
+  window.__majFbkHtml = (items, btn, tk) => {
+    if (!items || !items.length) return '';
+    const B = 'hsl(205, 85%, 55%)', us = items.map(x => url(x, x.repo)).filter((z, i, l) => z && l.indexOf(z) === i), pr = us.filter(z => /[/]issues[/](?:\d|new)|[/]discussions/.test(z)), ls = (pr.length ? pr : us).slice(0, 2);
+    const lab = z => { const m = /[/](?:issues|discussions)[/](\d+)/.exec(z); return m ? 'Répondre à #' + m[1] : 'Donner ton avis sur GitHub'; };
+    /* demande déjà en tâche (ou avis déjà donné) : la tâche suffit, l'encart disparaît */
+    if (tk && window.__majTasks.fbOf(tk.k, tk.ver)) return '';
+    const E = window.__majE, V = 'hsl(262, 60%, 58%)';
+    const tb = !tk ? '' : '<span ' + (tk.mode === 'maj' ? 'data-maj="fbt" data-mid="' : 'data-act="fbt" data-k="') + E(tk.k) + '" data-ver="' + E(tk.ver) + '" data-nm="' + E(tk.name) + '" data-q="' + E(items[0].q) + '" data-u="' + E(ls[0] || '') + '" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + V + ' 30%, transparent)"><ha-icon icon="mdi:clipboard-plus-outline" style="display:flex;--mdc-icon-size:14px;width:14px;height:14px"></ha-icon>Ajouter en tâche</span>';
+    return '<div data-fbk style="margin:6px 0;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + B + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">L’auteur demande ton avis</div>' + items.slice(0, 3).map(x => '<div style="font-size:12px;line-height:1.4;padding:1px 0;color:var(--primary-text-color);overflow-wrap:anywhere">« ' + window.__majE(x.q) + ' »</div>').join('') + (ls.length || tb ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">' + ls.map(z => btn(z, lab(z))).join('') + tb + '</div>' : '') + '</div>';
+  };
+  window.__majFbkTip = 'Le changelog demande aux utilisateurs de tester ou de donner leur avis.';
+}
+
 window.__majErr = e => {
   if (e == null) return 'erreur inconnue';
   if (typeof e === 'string') return e;
@@ -908,11 +998,26 @@ window.__majReadAllRun = (reg, on, hh) => {
 const T = window.__majTasks = mkKV('majtasks', 't');
 T.list = () => Object.keys(T.s).map(id => Object.assign({ id: id }, T.s[id]));
 T.of = k => T.list().filter(x => x.k === k).sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || a.at - b.at);
-T.add = (k, ver, name, txt) => {
+T.add = (k, ver, name, txt, ex) => {
   txt = String(txt || '').trim().slice(0, 300); if (!txt) return;
   const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  T.s[id] = { k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) };
+  T.s[id] = Object.assign({ k: k, ver: String(ver || '').trim().slice(0, 60), name: String(name || '').slice(0, 120), txt: txt, done: false, at: Math.floor(Date.now() / 1000) }, ex);
   const set = {}; set[id] = T.s[id]; T.patch(set, []);
+};
+/* tâche « donner mon avis » d'une version : ajoutée depuis l'encart, retirée depuis la tâche (l'encart revient alors) */
+T.fbOf = (k, ver) => T.of(k).filter(x => x.fb && x.ver === String(ver || '').trim().slice(0, 60))[0];
+T.fbTap = el => {
+  const g = n => el.getAttribute(n) || '', k = g('data-k') || g('data-mid'), ver = g('data-ver');
+  if (T.fbOf(k, ver)) return;
+  T.add(k, ver, g('data-nm'), 'Donner mon avis : « ' + g('data-q') + ' »', { fb: 1, u: g('data-u') });
+  window.__majToast('Ajouté à tes tâches');
+};
+T.fbDel = id => { T.del(id); window.__majToast('Tâche retirée'); };
+/* boutons d'une tâche « donner mon avis » */
+T.fbBtns = (x, mode) => {
+  if (!x.fb || x.done) return '';
+  const b = (act, i, t, st, ex) => '<span ' + mAtt(mode, act, x.id, ex) + ' style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;gap:3px;white-space:nowrap;' + st + '">' + mIc(i, 12) + t + '</span>';
+  return '<div data-fbt style="display:flex;flex-wrap:wrap;align-items:center;gap:0 5px;margin:3px 0 1px">' + (/^https:[/][/]github[.]com[/]/.test(x.u || '') ? b('open', 'mdi:github', 'Ouvrir GitHub', 'padding:2px 8px;border-radius:11px;font-size:10.5px;font-weight:800;color:color-mix(in srgb, hsl(205, 85%, 55%) 85%, var(--primary-text-color));background:color-mix(in srgb, hsl(205, 85%, 55%) 14%, transparent)', ' data-url="' + window.__majE(x.u) + '"') : '') + b('fbdel', 'mdi:close', 'Ne plus donner mon avis', 'padding:5px 2px;font-size:10px;font-weight:600;color:var(--secondary-text-color)') + '</div>';
 };
 T.done = id => { const x = T.s[id]; if (!x) return; x.done = !x.done; x.dt = x.done ? Math.floor(Date.now() / 1000) : 0; const set = {}; set[id] = x; T.patch(set, []); };
 T.del = id => { delete T.s[id]; T.patch({}, [id]); };
@@ -944,11 +1049,11 @@ window.__majTaskBtn = (key, ver, name, mode) => {
   const n = T.of(key).filter(x => !x.done).length;
   return '<span ' + mAtt(mode, 'task', key, ' data-ver="' + window.__majE(ver) + '" data-nm="' + window.__majE(name) + '"') + ' title="Ajouter une tâche pour cette version" style="cursor:pointer;user-select:none;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;gap:2px;height:18px;padding:0 ' + (n ? '6px 0 4px' : '0') + ';' + (n ? '' : 'width:22px;') + 'border-radius:9px;box-sizing:border-box;font-size:10px;font-weight:800;color:' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ';background:' + (n ? 'color-mix(in srgb, hsl(262, 60%, 58%) 16%, transparent)' : 'transparent') + ';border:1px solid color-mix(in srgb, ' + (n ? 'hsl(262, 60%, 58%)' : 'var(--secondary-text-color)') + ' 45%, transparent)">' + mIc('mdi:clipboard-check-outline', 13) + (n ? n : '') + '</span>';
 };
-window.__majTaskHtml = (key, mode) => {
-  const ts = T.of(key).filter(x => !x.done);
+window.__majTaskHtml = (key, mode, only) => {
+  const ts = T.of(key).filter(x => !x.done && (!only || x.id === only));
   if (!ts.length) return '';
   const V = 'hsl(262, 60%, 58%)';
-  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + '</div>').join('') + '</div>';
+  return '<div style="flex:0 0 100%;box-sizing:border-box;margin-top:2px;display:flex;flex-direction:column;gap:2px">' + ts.map(x => '<div style="display:flex;' + (x.fb ? 'flex-wrap:wrap;' : '') + 'align-items:center;gap:6px;padding:2px 8px 2px 4px;border-left:3px solid ' + V + ';border-radius:4px;font-size:11.5px;line-height:1.35;color:var(--primary-text-color);background:color-mix(in srgb, ' + V + ' 8%, transparent)"><span ' + mAtt(mode, 'tdone', x.id) + ' title="Marquer faite" style="flex:none;cursor:pointer;touch-action:manipulation;width:16px;height:16px;border-radius:5px;box-sizing:border-box;border:2px solid ' + V + '"></span><span style="flex:1;min-width:0;white-space:pre-wrap;word-break:break-word">' + window.__majE(x.txt) + '</span>' + (x.ver ? '<span style="flex:none;padding:0 6px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;color:color-mix(in srgb, ' + V + ' 85%, var(--primary-text-color));background:color-mix(in srgb, ' + V + ' 16%, transparent)">' + window.__majE(x.ver) + '</span>' : '') + (x.fb ? '<div style="flex:0 0 100%;box-sizing:border-box;padding-left:4px;margin-top:-4px">' + T.fbBtns(x, mode) + '</div>' : '') + '</div>').join('') + '</div>';
 };
 
 /* Rangée d'actions : épingle, note, tâche, lu en boutons de 32 px avec libellé, sous la ligne */
@@ -1421,6 +1526,10 @@ const build = (variables, hass) => {
       if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deepAll('[data-notes="' + ne.id + '"]').forEach(x => { x.innerHTML = notesHtml(ne); }); }
     } else if (a === 'task') {
       window.__majTasks.edit(id, el.getAttribute('data-ver'), el.getAttribute('data-nm'));
+    } else if (a === 'fbt') {
+      window.__majTasks.fbTap(el);
+    } else if (a === 'fbdel') {
+      window.__majTasks.fbDel(id);
     } else if (a === 'tdone') {
       window.__majTasks.done(id);
     } else if (a === 'chk') {
@@ -1674,8 +1783,12 @@ const build = (variables, hass) => {
       while ((m = vr.exec(l))) { if (m[1].replace(/[.]+$/, '') === ins) r.fix = true; }
     });
     r.reqs = window.__majReqs(n0.text || '');
+    const own = window.__majOwnRepo(a.release_url), wr = (l, repo) => l.map(x => Object.assign({ repo: repo }, x));
+    r.fbk = wr(window.__majFbk(n0.text || ''), own);
+    if (n0.up && n0.up.items) n0.up.items.forEach(x => { r.fbk = r.fbk.concat(wr(window.__majFbk(x.body || ''), n0.up.repo).filter(y => !r.fbk.some(z => z.q === y.q))); });
     return (ANA[k] = r);
   };
+  const fbkOf = s => { const an2 = anOf(s), a = s.attributes || {}, pf = (window.__majPreFlag || {})[s.entity_id]; return an2 ? window.__majFbkKeep(an2.fbk, a.latest_version, [a.installed_version], pf === undefined ? undefined : pf !== '' && pf === a.latest_version) : []; };
   const prqOf = s => {
     const an2 = anOf(s);
     if (!an2 || !an2.reqs || !an2.reqs.length) return null;
@@ -1790,7 +1903,8 @@ const build = (variables, hass) => {
     const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
     const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
     const notesBlk = !notes ? '' : big ? `<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog</div><div data-notes="${id}" style="margin-top:4px">${notes}</div></div>` : `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>`;
-    return { top: bar + rkChips + infos + prqBlk, end: notesBlk + acts };
+    const fbkBlk = window.__majFbkHtml(fbkOf(s), (u, t) => btn('open', id, t, 'mdi:github', BLU, 'data-url="' + esc(u) + '"'), { k: 'upd:' + id, ver: a.latest_version, name: nm, mode: 'maj' });
+    return { top: bar + rkChips + infos + prqBlk, end: fbkBlk + notesBlk + acts };
   };
   /* paire : boutons communs, puis un onglet par élément (deux colonnes dès que la place le permet) */
   const PCSS = window.__majPairCss;
@@ -1856,7 +1970,7 @@ const build = (variables, hass) => {
     const needB = cst ? window.__majNeedMerge(needsOf(s).filter(x => x.st !== 'ok' || x.warn)).map(x => `<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;padding:5px 8px;border-radius:7px;border:1.5px solid ${NC[x.warn ? 'ko' : x.st][0]};font-size:11.5px;font-weight:800;line-height:1.3;color:var(--primary-text-color);background:color-mix(in srgb, ${NC[x.warn ? 'ko' : x.st][0]} 18%, transparent)"><span style="display:flex;color:${mixC(NC[x.warn ? 'ko' : x.st][0])}">${ic(NC[x.warn ? 'ko' : x.st][1], 15)}</span><span style="min-width:0">${esc(x.label)}</span></div>`).join('') : '';
     const bans = needB + bansOf(cst ? pairOrd(s).filter(x => x === s || cOn) : [s]);
     const vLine = x => { const xa = x.attributes || {}, on = x.state === 'on' || waiting(x.entity_id), r = ROLES[roleK(x)]; return `<div style="display:flex;align-items:center;gap:4px;min-width:0"><span style="display:flex;color:${mixC(r[2])}">${ic(r[1], 14)}</span><span style="flex:none;width:68px">${r[0]}</span><span style="min-width:0;overflow-wrap:anywhere">${esc(xa.installed_version || '?')}${on ? ' → <b style="color:' + mixC(VK[vkind(x)][1]) + '">' + esc(xa.latest_version || '?') + '</b>' + (waiting(x.entity_id) ? ' · en attente' : '') : ' · à jour'}</span></div>`; };
-    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', fbkOf(s).length || (cOn && fbkOf(cst).length) ? pill('Avis demandé', BLU, 'mdi:comment-question-outline', window.__majFbkTip) : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
@@ -1899,12 +2013,13 @@ const build = (variables, hass) => {
     read: s => window.__majRead.has('upd:' + s.entity_id + '@' + (s.attributes || {}).latest_version),
     sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
     fix: s => { const an2 = anOf(s); return !!(an2 && an2.fix); },
+    fbk: s => fbkOf(s).length > 0,
     rst: s => risksOf(s).some(x => x[4]),
     pre: s => isPre(s),
     app: s => grpOf(s) === 'app',
     sch: s => !!SCHE[s.entity_id]
   };
-  const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['unread', 'Non lues'], ['read', 'Lues'], ['maj', 'Majeures'], ['brk', 'Ruptures'], ['prq', 'Prérequis'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
+  const FL = [['all', 'Toutes'], ['pin', 'Épinglées'], ['unread', 'Non lues'], ['read', 'Lues'], ['maj', 'Majeures'], ['brk', 'Ruptures'], ['prq', 'Prérequis'], ['sec', 'Sécurité'], ['fix', 'Corrige ta version'], ['fbk', 'Avis demandé'], ['rst', 'Redémarrage'], ['pre', 'Pré-versions'], ['app', 'Apps'], ['sch', 'Auto']];
   const fc = {};
   FL.forEach(f => { fc[f[0]] = uniq(list.filter(PRED[f[0]])); });
   const flt = PRED[FLT] ? FLT : 'all';
@@ -1947,8 +2062,8 @@ const build = (variables, hass) => {
 if (!customElements.get('maj-updates-card')) customElements.define('maj-updates-card', MajUpdatesCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}, {"name": "show_next_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées", "show_next_restart": "Afficher le prochain redémarrage planifié"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
-  if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "brk", "label": "Ruptures annoncées"}, {"value": "prq", "label": "Prérequis non remplis ou à vérifier"}, {"value": "sec", "label": "Sécurité"}, {"value": "fix", "label": "Corrige ta version"}, {"value": "fbk", "label": "Avis demandé"}, {"value": "rst", "label": "Redémarrage"}, {"value": "pre", "label": "Pré-versions"}, {"value": "app", "label": "Apps"}, {"value": "sch", "label": "Auto"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "grp", "label": "Par catégorie"}, {"value": "sev", "label": "Par importance"}, {"value": "rec", "label": "Plus récentes"}, {"value": "nom", "label": "Par nom"}]}}, "default": "grp"}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "auto_pairs", "selector": {"boolean": {}}, "default": true}, {"name": "pair_order", "selector": {"select": {"mode": "dropdown", "options": [{"value": "app", "label": "L’application d’abord"}, {"value": "integration", "label": "L’intégration d’abord"}]}}, "default": "app"}, {"name": "show_filters", "selector": {"boolean": {}}, "default": true}, {"name": "show_plan", "selector": {"boolean": {}}, "default": true}, {"name": "show_skipped", "selector": {"boolean": {}}, "default": true}, {"name": "show_next_restart", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "auto_pairs": "Lier automatiquement application et intégration", "pair_order": "Installer les deux : ordre", "show_filters": "Afficher les filtres et le tri", "show_plan": "Afficher « À prévoir »", "show_skipped": "Afficher les mises à jour ignorées", "show_next_restart": "Afficher le prochain redémarrage planifié"}, hlp = {"auto_pairs": "Repère les paires par leur nom ou leur dépôt GitHub ; tu peux délier ou lier à la main", "default_filter": "S’applique à l’ouverture ; tes choix sur les puces restent prioritaires", "title": "Laisser vide pour « Mises à jour »"};
+  if (!customElements.get('maj-updates-card-editor')) customElements.define('maj-updates-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'brk', label: 'Ruptures' }, { value: 'prq', label: 'Prérequis' }, { value: 'sec', label: 'Sécurité' }, { value: 'fix', label: 'Corrige ta version' }, { value: 'fbk', label: 'Avis demandé' }, { value: 'rst', label: 'Redémarrage' }, { value: 'pre', label: 'Pré-versions' }, { value: 'app', label: 'Apps' }, { value: 'sch', label: 'Auto' }], true, true));
   MajUpdatesCard.getConfigElement = () => document.createElement('maj-updates-card-editor');
 })();
 
@@ -2038,7 +2153,14 @@ const PU_FLT = {
   rc: x => puType(x.tag) === 'rc', beta: x => puType(x.tag) === 'beta', alpha: x => puType(x.tag) === 'alpha', dev: x => puType(x.tag) === 'dev',
   pin: x => window.__majPins.has('repo:' + x.full),
   unread: x => !window.__majRead.has('pre:' + x.full + '@' + x.tag), read: x => window.__majRead.has('pre:' + x.full + '@' + x.tag),
-  rec: (x, n) => n - x.at < PU_REC, multi: x => x.pres.length > 1, old: x => puOld(x)
+  rec: (x, n) => n - x.at < PU_REC, fbk: x => PU_FBK(x).length > 0, multi: x => x.pres.length > 1, old: x => puOld(x)
+};
+/* demandes d'avis des pré-versions d'un élément (relevées avant la coupe des notes à 5 000 caractères) */
+const PU_FBK = x => {
+  const c = x._nt, out = [];
+  const kn = [x.stable && x.stable.tag, x.inst, x.latest].concat(x.pres.map(p => p.tag));
+  if (c && c.m) x.pres.forEach(p => window.__majFbkKeep((c.f ? c.f[p.tag] : window.__majFbk(c.m[p.tag])) || [], p.tag, kn, true).forEach(y => { if (!out.some(z => z.q === y.q)) out.push(Object.assign({ repo: x.full }, y)); }));
+  return out;
 };
 const PU_SRT = {
   rec: (a, b) => b.at - a.at,
@@ -2215,20 +2337,20 @@ class MajPreCard extends HTMLElement {
   }
   async _loadNotes(it) {
     const cached = this._st.notes[it.full];
-    const need = it.pres.some(p => !cached || !cached.m || cached.m[p.tag] === undefined);
+    const need = it.pres.some(p => !cached || !cached.m || cached.m[p.tag] === undefined || (!cached.err && !cached.f));
     if (!need || this._nl[it.full]) return;
     this._nl[it.full] = true;
     try {
       const g = await MKT.gh(it.full, 30);
-      const m = {};
-      g.list.forEach(x => { m[x.tag] = String(x.body || '').slice(0, 5000); });
-      this._st.notes[it.full] = { t: Date.now(), m: m };
+      const m = {}, f = {};
+      g.list.forEach(x => { const b = String(x.body || ''), q = window.__majFbk(b); m[x.tag] = b.slice(0, 5000); if (q.length) f[x.tag] = q; });
+      this._st.notes[it.full] = { t: Date.now(), m: m, f: f };
       this._storeSave();
     } catch (er) { this._st.notes[it.full] = { t: Date.now(), m: {}, err: window.__majErr(er) }; }
     this._nl[it.full] = false;
     const el = this._root && this._root.querySelector('[data-notes="' + it.id + '"]');
     if (el) el.innerHTML = this._notesHtml(it);
-    if (window.__majPairs(this._hass).COMP[it.id]) { clearTimeout(this._nrT); this._nrT = setTimeout(() => this._render(), 400); }
+    if (window.__majPairs(this._hass).COMP[it.id] || Object.keys((this._st.notes[it.full] || {}).f || {}).length) { clearTimeout(this._nrT); this._nrT = setTimeout(() => this._render(), 400); }
   }
   _clean(md) {
     const TR = [[/^#+ */, ''], [/Full Changelog/gi, 'Journal complet'], [/Bug ?fix(es)?/gi, 'Corrections'], [/New features?/gi, 'Nouveautés'], [/Features?/g, 'Nouveautés'], [/Improvements?/gi, 'Améliorations'], [/Enhancements?/gi, 'Améliorations'], [/What.s Changed/gi, 'Changements'], [/New Contributors?/gi, 'Nouveaux contributeurs'], [/Added/g, 'Ajouté'], [/Fixed/g, 'Corrigé'], [/(?<!Breaking )Changed/g, 'Modifié'], [/Removed/g, 'Supprimé']];
@@ -2287,7 +2409,8 @@ class MajPreCard extends HTMLElement {
     const ago = ms => { const m = Math.max(0, Math.round(ms / 60000)); if (m < 1) return 'à l’instant'; if (m < 60) return 'il y a ' + m + ' min'; const hh = Math.floor(m / 60); if (hh < 24) return 'il y a ' + hh + ' h'; return 'il y a ' + Math.floor(hh / 24) + ' j'; };
     const dfmt = t => t ? new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
     const kv = (k, v) => v ? '<div style="display:flex;gap:8px;font-size:11.5px;padding:1px 0"><span style="color:var(--secondary-text-color);min-width:92px">' + e(k) + '</span><span style="color:var(--primary-text-color);font-weight:600;min-width:0;word-break:break-word">' + e(v) + '</span></div>' : '';
-    const all = this._items(), n = all.length, items = this._view(all), pg = this._prog || { i: 0, n: 0 };
+    const all = this._items(); all.forEach(x => { x._nt = this._st.notes[x.full]; });
+    const n = all.length, items = this._view(all), pg = this._prog || { i: 0, n: 0 };
     const c0 = n ? PU_PUR : PU_GRY;
     const srcs = Object.keys(this._srcs || {}).join(' + ');
     const sub = this._scanning ? 'Analyse du marketplace… ' + pg.i + '/' + pg.n : (n ? n + ' élément' + (n > 1 ? 's' : '') + ' avec une pré-version non proposée dans les mises à jour' : 'Aucune pré-version en plus de celles déjà proposées') + (this._lastScan ? ' · vérifié ' + ago(Date.now() - this._lastScan).replace('il y a ', 'il y a ') + (srcs ? ' (' + srcs + ')' : '') : '');
@@ -2300,7 +2423,7 @@ class MajPreCard extends HTMLElement {
       const cnt = k => all.filter(x => PU_FLT[k](x, now)).length;
       const chip = (act, v, txt, on, c) => '<span data-act="' + act + '" data-v="' + v + '" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:3px 10px;border-radius:13px;font-size:11px;font-weight:800;white-space:nowrap;color:' + (on ? '#fff' : mx(c)) + ';background:' + (on ? c : 'color-mix(in srgb, ' + c + ' 12%, transparent)') + ';border:1px solid color-mix(in srgb, ' + c + ' 40%, transparent)">' + e(txt) + '</span>';
       const lab = t => '<div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin:8px 0 4px">' + e(t) + '</div>';
-      const FL = [['all', 'Toutes', PU_PUR], ['pin', 'Épinglées', PU_PUR], ['unread', 'Non lues', PU_BLU], ['read', 'Lues', PU_GRY], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', Math.round(PU_REC / 864e5) + ' derniers jours', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
+      const FL = [['all', 'Toutes', PU_PUR], ['pin', 'Épinglées', PU_PUR], ['unread', 'Non lues', PU_BLU], ['read', 'Lues', PU_GRY], ['maj', 'Majeures', PU_RED], ['min', 'Mineures', PU_AMB], ['pat', 'Patch', PU_GRN], ['unk', 'Build', PU_GRY], ['rc', 'RC', PU_GRN], ['beta', 'Bêta', PU_AMB], ['alpha', 'Alpha', PU_RED], ['dev', 'Dev', PU_GRY], ['rec', Math.round(PU_REC / 864e5) + ' derniers jours', PU_BLU], ['fbk', 'Avis demandé', PU_BLU], ['multi', 'Plusieurs pré-versions', PU_PUR], ['old', 'Stable périmée', PU_AMB]];
       const SO = [['rec', 'Récentes'], ['cat', 'Catégories'], ['typ', 'Maturité'], ['az', 'A→Z'], ['cum', 'Cumul'], ['gap', 'Écart stable']];
       const fh = this._c.show_filters !== false ? FL.filter(x => !window.__majHid(this._c, x[0]) && (x[0] === 'all' || x[0] === f || cnt(x[0]) > 0)).map(x => chip('pf', x[0], x[1] + ' ' + cnt(x[0]), f === x[0], x[2])).join('') : '';
       body += (fh ? lab('Filtrer' + (items.length !== n ? ' · ' + items.length + ' / ' + n + ' affichées' : '')) + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + fh + '</div>' : '') + (window.__majShowSort(this._c) ? lab('Trier') + '<div style="display:flex;flex-wrap:wrap;gap:5px">' + SO.map(x => chip('ps', x[0], x[1], s === x[0], PU_BLU)).join('') + '</div>' : '');
@@ -2320,8 +2443,9 @@ class MajPreCard extends HTMLElement {
       const kd = KC[puKind(it.inst, it.tag)], kc = kd[1], op = !!this._open[it.id];
       const gk = this._s === 'cat' ? puKind(it.inst, it.tag) : (this._s === 'typ' ? puType(it.tag) : null);
       if (gk !== null && gk !== lastG) { lastG = gk; const gc = this._s === 'cat' ? KC[gk][1] : (PU_TY[gk] ? PU_TY[gk][1] : PU_GRY); body += '<div style="margin-top:12px;font-size:10.5px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:' + mx(gc) + '">' + e(PU_GL[gk]) + ' · ' + items.filter(x => (this._s === 'cat' ? puKind(x.inst, x.tag) : puType(x.tag)) === gk).length + '</div>'; }
-      const canInst = (it.feat & 2) && !it.prog;
-      const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : []).concat(window.__majInfoChips(it.full));
+      const canInst = (it.feat & 2) && !it.prog, fbk = PU_FBK(it);
+      const ch = [['PRÉ-VERSION', PU_PUR, 'mdi:flask-outline']].concat(puType(it.tag) !== 'x' ? [[PU_TY[puType(it.tag)][0], PU_TY[puType(it.tag)][1], 'mdi:tag-outline']] : []).concat([[dfmt(it.at), PU_GRY, 'mdi:calendar-blank-outline']]).concat(it.pres.length > 1 ? [['+' + (it.pres.length - 1) + ' pré-version' + (it.pres.length > 2 ? 's' : '') + ' précédente' + (it.pres.length > 2 ? 's' : ''), PU_GRY, 'mdi:layers-outline']] : []).concat(it.stable ? [['stable : ' + it.stable.tag, PU_GRN, 'mdi:check-decagram-outline']] : []).concat(puOld(it) ? [['stable vieille de ' + puMo(puGap(it)) + ' mois', PU_AMB, 'mdi:history']] : [])
+        .concat(fbk.length ? [['Avis demandé', PU_BLU, 'mdi:comment-question-outline']] : []).concat(window.__majInfoChips(it.full));
       const rk0 = 'pre:' + it.full + '@' + it.tag;
       const pills = '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px;align-items:center">' + ch.map(x => '<span style="display:inline-flex;align-items:center;gap:3px;padding:0 6px 0 4px;border-radius:8px;font-size:9.5px;font-weight:800;line-height:15px;white-space:nowrap;color:' + mx(x[1]) + ';background:color-mix(in srgb, ' + x[1] + ' 16%, transparent)">' + ic(x[2], 11) + e(x[0]) + '</span>').join('') + '</div>';
       /* sur toute la largeur, pour que rien ne soit coupé sur téléphone */
@@ -2333,6 +2457,7 @@ class MajPreCard extends HTMLElement {
         + '<span class="pu-chev" style="color:var(--secondary-text-color);display:flex;transform:' + (op ? 'rotate(180deg)' : 'none') + '">' + ic('mdi:chevron-down', 20) + '</span></div>' + below
         + '<div data-body="' + e(it.id) + '" style="display:' + (op ? 'block' : 'none') + ';padding:0 0 10px 38px">'
         + kv('Installée', it.inst) + kv('Stable disponible', it.stable ? it.stable.tag + ' (' + dfmt(it.stable.at) + ')' : 'aucune') + kv('Pré-version', it.tag + ' (' + dfmt(it.at) + ')') + kv('Entité', it.id) + kv('Projet repris ?', puOld(it) ? 'dernière stable ' + new Date(it.stable.at).toLocaleDateString('fr-FR', { month: 'short', year: 'numeric' }) + ', pré-version ' + dfmt(it.at) : '')
+        + window.__majFbkHtml(fbk, (u, t) => btn('open', t, 'mdi:github', PU_BLU, 'data-url="' + e(u) + '"'), { k: 'repo:' + it.full, ver: it.tag, name: it.name })
         + '<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog : partie pré-version</div><div data-notes="' + e(it.id) + '">' + (op ? this._notesHtml(it) : '') + '</div></div>'
         + '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + (canInst ? btn('inst', 'Installer cette pré-version seule', 'mdi:download', PU_PUR, 'data-id="' + e(it.id) + '"') : '') + btn('beta', 'Inclure les pré-versions', 'mdi:flask-plus-outline', PU_AMB, 'data-id="' + e(it.id) + '"') + btn('info', 'Détails', 'mdi:information-outline', PU_BLU, 'data-id="' + e(it.id) + '"') + btn('open', 'Notes complètes', 'mdi:open-in-new', PU_BLU, 'data-url="' + e('https://github.com/' + it.full + '/releases/tag/' + it.tag) + '"') + '</div>'
         + '<div style="margin-top:6px;font-size:10.5px;color:var(--secondary-text-color)">« Installer seule » n’active pas l’option du marketplace. « Inclure » l’active pour ce dépôt : la mise à jour apparaît ensuite dans la liste des mises à jour en attente.' + (canInst ? '' : ' Cette entité n’accepte pas l’installation d’une version précise.') + '</div>'
@@ -2352,6 +2477,8 @@ class MajPreCard extends HTMLElement {
     if (a === 'read') { window.__majRead.toggle(k); return; }
     if (a === 'readall') { window.__majReadAllRun(k, t.getAttribute('data-on') === '1', this._hass); return; }
     if (a === 'task') { window.__majTasks.edit(k, t.getAttribute('data-ver'), t.getAttribute('data-nm')); return; }
+    if (a === 'fbt') { window.__majTasks.fbTap(t); return; }
+    if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
     if (a === 'tdone') { window.__majTasks.done(k); return; }
     if (a === 'tog') {
       const b = Array.prototype.filter.call(this._root.querySelectorAll('[data-body]'), x => x.getAttribute('data-body') === k)[0];
@@ -2384,8 +2511,8 @@ class MajPreCard extends HTMLElement {
 if (!customElements.get('maj-prerelease-card')) customElements.define('maj-prerelease-card', MajPreCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_translate": "Proposer la traduction des changelogs (IA)", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
-  if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'min', label: 'Mineures' }, { value: 'pat', label: 'Patch' }, { value: 'unk', label: 'Build' }, { value: 'rc', label: 'RC' }, { value: 'beta', label: 'Bêta' }, { value: 'alpha', label: 'Alpha' }, { value: 'dev', label: 'Dev' }, { value: 'rec', label: 'Récentes' }, { value: 'multi', label: 'Plusieurs pré-versions' }, { value: 'old', label: 'Stable périmée' }], true, true));
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "unread", "label": "Non lues"}, {"value": "read", "label": "Lues"}, {"value": "maj", "label": "Majeures"}, {"value": "min", "label": "Mineures"}, {"value": "pat", "label": "Correctifs"}, {"value": "unk", "label": "Autres"}, {"value": "rc", "label": "RC"}, {"value": "beta", "label": "Bêta"}, {"value": "alpha", "label": "Alpha"}, {"value": "dev", "label": "Dev"}, {"value": "rec", "label": "Récentes"}, {"value": "fbk", "label": "Avis demandé"}, {"value": "multi", "label": "Plusieurs pré-versions"}, {"value": "old", "label": "Stable périmée"}]}}, "default": "all"}, {"name": "default_sort", "selector": {"select": {"mode": "dropdown", "options": [{"value": "rec", "label": "Plus récentes"}, {"value": "cat", "label": "Par catégorie"}, {"value": "typ", "label": "Par type"}, {"value": "az", "label": "A → Z"}, {"value": "cum", "label": "Cumul"}, {"value": "gap", "label": "Écart stable"}]}}, "default": "rec"}, {"name": "old_months", "selector": {"number": {"min": 1, "max": 36, "mode": "box", "unit_of_measurement": "mois"}}, "default": 6}, {"name": "recent_days", "selector": {"number": {"min": 1, "max": 60, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_translate": "Proposer la traduction des changelogs (IA)", "default_filter": "Filtre au chargement", "default_sort": "Tri au chargement", "old_months": "« Stable périmée » au-delà de", "recent_days": "« Récentes » : moins de"}, hlp = {"old_months": "Écart entre la dernière stable et la pré-version", "default_filter": "S’applique tant que tu n’as pas choisi une puce"};
+  if (!customElements.get('maj-prerelease-card-editor')) customElements.define('maj-prerelease-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'unread', label: 'Non lues' }, { value: 'read', label: 'Lues' }, { value: 'maj', label: 'Majeures' }, { value: 'min', label: 'Mineures' }, { value: 'pat', label: 'Patch' }, { value: 'unk', label: 'Build' }, { value: 'rc', label: 'RC' }, { value: 'beta', label: 'Bêta' }, { value: 'alpha', label: 'Alpha' }, { value: 'dev', label: 'Dev' }, { value: 'rec', label: 'Récentes' }, { value: 'fbk', label: 'Avis demandé' }, { value: 'multi', label: 'Plusieurs pré-versions' }, { value: 'old', label: 'Stable périmée' }], true, true));
   MajPreCard.getConfigElement = () => document.createElement('maj-prerelease-card-editor');
 })();
 
@@ -2782,6 +2909,8 @@ class MajHistoCard extends HTMLElement {
       let ev = [];
       const sched = [];
       ((res || {})['sensor.scheduled_installs_update_manager'] || []).forEach(s => { const en = s.a && s.a.entities; if (Array.isArray(en)) en.forEach(it => { const at = Date.parse(it.execute_at); if (it && it.entity_id && !isNaN(at)) sched.push({ id: it.entity_id, to: String(it.to_version == null ? '' : it.to_version).replace(/^[vV]/, ''), at: at }); }); });
+      /* qui l'a installée toute seule : planifiée par Update Manager, sinon élément qui se met à jour seul (Supervisor, application…) */
+      const selfUp = id => ((h.states[id] || {}).attributes || {}).auto_update === true;
       const autoOf = (id, to, t) => { const tv = String(to == null ? '' : to).replace(/^[vV]/, ''); return sched.some(z => z.id === id && z.to === tv && z.at <= t + 120000 && t - z.at <= 7200000); };
       Object.keys(res || {}).forEach(id => {
         if (id.indexOf('update.') !== 0) return;
@@ -2826,7 +2955,7 @@ class MajHistoCard extends HTMLElement {
         const epa = String((cur.attributes || {}).entity_picture || '');
         const app = !dock && (epa.indexOf('/api/hassio/addons/') === 0 || (!!rg && rg.platform === 'hassio' && !!dvc && /^(add-?on|app)$/i.test(String(dvc.model || ''))));
         mine.forEach(x => {
-          const e0 = { dock: dock, app: app, auto: !x.fail && !dock && autoOf(id, x.to, x.t), id: id, name: name, from: x.from, to: x.to, t: x.t, url: x.url, fail: x.fail, back: !!x.back, n: okN, k: id + '|' + (x.fail ? 'fail' : x.to) + '|' + Math.round(x.t / 1000), after: null, unav: null, boot: null, alerts: [], latest: x.latest, img: !!x.img, sha: x.sha || '', srv: di ? di.srv : '', ha: di ? di.ha : '', slug: di ? di.slug : (app || /^update[.]home_assistant_(core|supervisor)_update$/.test(id) ? window.__majDock.slug(h, id) : '') };
+          const e0 = { dock: dock, app: app, auto: !x.fail && !dock && (autoOf(id, x.to, x.t) || selfUp(id)), who: x.fail || dock ? '' : autoOf(id, x.to, x.t) ? 'Update Manager' : selfUp(id) ? 'self' : '', id: id, name: name, from: x.from, to: x.to, t: x.t, url: x.url, fail: x.fail, back: !!x.back, n: okN, k: id + '|' + (x.fail ? 'fail' : x.to) + '|' + Math.round(x.t / 1000), after: null, unav: null, boot: null, alerts: [], latest: x.latest, img: !!x.img, sha: x.sha || '', srv: di ? di.srv : '', ha: di ? di.ha : '', slug: di ? di.slug : (app || /^update[.]home_assistant_(core|supervisor)_update$/.test(id) ? window.__majDock.slug(h, id) : '') };
           if (!x.fail) { k++; e0.nth = k; if (lastT !== null) e0.after = x.t - lastT; lastT = x.t; }
           const u = unav.filter(t => t > x.t && t <= x.t + HOUR)[0];
           if (u !== undefined && !dock) e0.unav = Math.round((u - x.t) / 60000);
@@ -2938,6 +3067,15 @@ class MajHistoCard extends HTMLElement {
     return (z ? [[z.bad ? 'Arrêté depuis, en erreur' : 'Arrêté depuis', z.bad ? RED : GRY, z.bad, 'Le conteneur ne tourne plus' + (when ? ' depuis le ' + when : '') + '. ' + (z.oom ? 'Il a manqué de mémoire.' : z.asked ? 'L’arrêt a été demandé.' : z.bad ? 'Il s’est arrêté tout seul' + (z.code === null ? '.' : ', code d’erreur ' + z.code + '.') : 'Arrêt normal.')]] : [])
       .concat(r0.filter(f => f[0].charAt(0) !== '×').map(f => [f[0], GRY, false, f[3]]));
   }
+  /* demandes d'avis du changelog installé (relevées avant la coupe à 10 000 caractères) */
+  _fbk(x) {
+    if (x.fail || x.dock) return [];
+    const s = (this._nst || {})[x.k], n = this._notes[x.k];
+    const l = s ? s.f || window.__majFbk(s.x) : n ? window.__majFbk(n.text) : [], repo = l.length ? window.__majOwnRepo(x.url) : '';
+    if (!l.length) return l;
+    const a = ((this._hass.states[x.id] || {}).attributes) || {}, pf = (window.__majPreFlag || {})[x.id];
+    return window.__majFbkKeep(l, x.to, [a.installed_version, a.latest_version], pf === undefined || a.latest_version !== x.to ? undefined : pf === x.to).map(y => Object.assign({ repo: repo }, y));
+  }
   _flags0(x) {
     const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)', BLU = 'hsl(205, 85%, 55%)';
     const out = [];
@@ -2956,6 +3094,7 @@ class MajHistoCard extends HTMLElement {
       if (fx.hit.length) out.push([sec ? 'Faille de ' + fx.hit[0] + ' corrigée' : 'Corrige ' + fx.hit[0] + ' (installée)', sec ? RED : AMB, true, 'Le changelog de cette version annonce un correctif ' + (sec ? 'de sécurité' : 'urgent') + ' qui concerne la version ' + fx.hit[0] + ', que vous aviez installée : la mise à jour précédente posait probablement problème.']);
       else if (fx.refs.length || fx.c.some(k => k !== 'reg')) out.push([fx.refs.length ? (sec ? 'Faille évitée' : 'Bug évité') : 'Correctif (cible inconnue)', fx.refs.length ? BLU : GRY, false, fx.refs.length ? 'Cette version corrige un problème touchant ' + fx.refs.slice(0, 3).join(', ') + ' : une version que tu n’as jamais installée, donc le problème ne s’est jamais posé ici.' : 'Correctif urgent ou de sécurité signalé dans le changelog, sans version visée précisée.']);
     }
+    if (this._fbk(x).length) out.push(['Avis demandé', BLU, false, window.__majFbkTip]);
     if (!x.fail && !x.dock) {
       const fixer = (this._ev || []).filter(y => y.id === x.id && !y.fail && y.t > x.t).filter(y => { const g = this._fxOf(y); return g && g.hit.indexOf(nv(x.to)) >= 0; })[0];
       if (fixer) out.push(['Corrigée par ' + fixer.to, AMB, true, 'Une version installée ensuite (' + fixer.to + ') déclare corriger celle-ci.']);
@@ -3178,7 +3317,7 @@ class MajHistoCard extends HTMLElement {
     } catch (e) { ex = true; if (/limite/.test(String((e && e.message) || ''))) this._rl = Date.now(); }
     n.loading = false; n.none = !n.text;
     if (n.text) this._analyse(ev, n.text);
-    if (!ex && !(this._rl && Date.now() - this._rl < 5000)) { this._nst = this._nst || {}; this._nst[ev.k] = { t: ev.t, x: String(n.text || '').slice(0, 10000) }; this._storeSave(); }
+    if (!ex && !(this._rl && Date.now() - this._rl < 5000)) { this._nst = this._nst || {}; const q = window.__majFbk(n.text); this._nst[ev.k] = Object.assign({ t: ev.t, x: String(n.text || '').slice(0, 10000) }, q.length ? { f: q } : {}); this._storeSave(); }
     const el = this._root.querySelector('[data-notes="' + ev.k + '"]');
     if (el) el.innerHTML = this._notesHtml(n);
   }
@@ -3198,6 +3337,10 @@ class MajHistoCard extends HTMLElement {
     if (a === 'tr' || a === 'trsw') { const n = this._notes[k]; if (n) window.__majTrAct(this._hass, this._trK(n), a, t.getAttribute('data-ai'), n.text + (window.__majUpText(n.up) ? '\n\n' + window.__majUpText(n.up) : ''), () => { const el = this._root.querySelector('[data-notes="' + k + '"]'); if (el) el.innerHTML = this._notesHtml(n); }); return; }
     if (a === 'flt') { this._f = t.getAttribute('data-f'); this._render(); return; }
     if (a === 'elt') { this._el = { k: k, n: t.getAttribute('data-n') }; this._q = ''; this._f = 'all'; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.blur(); } this._render(); if (t.getAttribute('data-top')) this._root.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+    if (a === 'fbt') { window.__majTasks.fbTap(t); return; }
+    if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
+    if (a === 'tdone') { window.__majTasks.done(k); return; }
+    if (a === 'open') { window.open(t.getAttribute('data-url'), '_blank', 'noopener'); return; }
     if (a === 'eltx') { this._el = null; this._render(); return; }
     if (a === 'more') { this._lim = (this._lim || 150) + 150; this._render(); return; }
     if (a === 'qx') { this._q = ''; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.focus(); } this._render(); return; }
@@ -3265,7 +3408,7 @@ class MajHistoCard extends HTMLElement {
     return out;
   }
   _render() {
-    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); }
+    if (!this._bg) { window.__majPins.subs.add(this); window.__majPins.load(); window.__majTasks.load(); }
     if (!this._root || this._bg) return;
     this._pk = null; /* paires recalculées une seule fois par rendu (_elKey les demande pour chaque ligne) */
     const e = this._esc.bind(this);
@@ -3283,16 +3426,17 @@ class MajHistoCard extends HTMLElement {
     const isSus = x => this._flags(x).some(f => f[2]);
     const isFxi = x => this._flags(x).some(f => /^(Corrige |Faille de |Corrigée par )/.test(f[0]));
     const isFxu = x => this._flags(x).some(f => f[0] === 'Faille évitée' || f[0] === 'Bug évité');
-    const pred = { all: () => true, pin: x => window.__majPinned(x.id, x.url), maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => this._isMan(x), err: x => x.fail }[F] || (() => true);
+    const isFbk = x => this._fbk(x).length > 0;
+    const pred = { all: () => true, fbk: isFbk, pin: x => window.__majPinned(x.id, x.url), maj: x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj', rep: x => !x.dock && !x.fail && x.n >= 2, dk: x => x.dock, app: x => x.app, oth: x => !x.app && !x.dock, fxi: isFxi, fxu: isFxu, sus: isSus, aut: x => !!x.auto, man: x => this._isMan(x), err: x => x.fail }[F] || (() => true);
     const grps = this._group(evs || []), nPairs = grps.filter(g => g.length > 1).length;
     const vis = grps.filter(g => g.some(pred));
     const ents = {}; (evs || []).forEach(x => { if (!x.dock && !x.fail && x.n >= 2) ents[x.id] = 1; });
     const ecnt = {}; (evs || []).forEach(y => { const k = this._elKey(y); ecnt[k] = (ecnt[k] || 0) + 1; });
     const cntErr = (evs || []).filter(x => x.fail).length, nI = n - cntErr, nIAll = (all || []).filter(x => !x.fail).length, nDk = (evs || []).filter(x => x.dock && !x.fail).length, plan = !found && this._plan || [];
     const nEnt = Object.keys(ents).length, nBack = (evs || []).filter(x => !x.dock && x.back).length, nFail = cntErr, nAl = (evs || []).filter(x => x.alerts.length).length, nFx = (evs || []).filter(x => { const g = this._fxOf(x); return g && g.hit.length; }).length;
-    const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => this._isMan(x)).length, err: (evs || []).filter(x => x.fail).length };
+    const cnt = { pin: (evs || []).filter(x => window.__majPinned(x.id, x.url)).length, all: n, dk: (evs || []).filter(x => x.dock).length, app: (evs || []).filter(x => x.app).length, oth: (evs || []).filter(x => !x.app && !x.dock).length, fxi: (evs || []).filter(isFxi).length, fxu: (evs || []).filter(isFxu).length, fbk: (evs || []).filter(isFbk).length, maj: (evs || []).filter(x => !x.dock && !x.fail && this._kind(x.from, x.to) === 'maj').length, rep: (evs || []).filter(x => !x.dock && !x.fail && x.n >= 2).length, sus: (evs || []).filter(isSus).length, aut: (evs || []).filter(x => x.auto).length, man: (evs || []).filter(x => this._isMan(x)).length, err: (evs || []).filter(x => x.fail).length };
     const sum = [nPairs ? nPairs + ' paire' + (nPairs > 1 ? 's' : '') + ' regroupée' + (nPairs > 1 ? 's' : '') : '', cnt.pin ? cnt.pin + ' épinglée' + (cnt.pin > 1 ? 's' : '') : '', nEnt ? nEnt + ' répétée' + (nEnt > 1 ? 's' : '') : '', nBack ? nBack + ' retour' + (nBack > 1 ? 's' : '') + ' en arrière' : '', nFail ? nFail + ' échec' + (nFail > 1 ? 's' : '') : '', cnt.maj ? cnt.maj + ' majeur' + (cnt.maj > 1 ? 's' : '') : '', nAl ? nAl + ' avec alerte' : '', nFx ? nFx + ' correctif' + (nFx > 1 ? 's' : '') + ' de version installée' : ''].filter(z => z);
-    const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk || plan.length ? [['dk', 'Dockhand']] : []).concat(cnt.err ? [['err', 'Échecs']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
+    const chipsF = n && this._c.show_filters !== false ? '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">' + [['all', 'Toutes']].concat(cnt.pin ? [['pin', 'Épinglées']] : []).concat([['sus', 'Suspectes'], ['rep', 'Répétées'], ['maj', 'Majeures']]).concat(cnt.aut ? [['man', 'Manuelles'], ['aut', 'Auto']] : []).concat(cnt.fxi ? [['fxi', 'Corrige une installée']] : []).concat(cnt.fxu ? [['fxu', 'Problème évité']] : []).concat(cnt.fbk || F === 'fbk' ? [['fbk', 'Avis demandé']] : []).concat(cnt.app ? [['app', 'Apps']] : []).concat(cnt.app && cnt.oth ? [['oth', 'Autres']] : []).concat(cnt.dk || plan.length ? [['dk', 'Dockhand']] : []).concat(cnt.err ? [['err', 'Échecs']] : []).filter(f => !window.__majHid(this._c, f[0])).map(f => '<span data-act="flt" data-f="' + f[0] + '" style="cursor:pointer;user-select:none;padding:3px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + (F === f[0] ? '#fff' : 'var(--primary-text-color)') + ';background:' + (F === f[0] ? BLU : 'color-mix(in srgb, var(--primary-text-color) 8%, transparent)') + '">' + f[1] + ' ' + cnt[f[0]] + '</span>').join('') + '</div>' + (sum.length ? '<div style="margin-top:6px;font-size:11.5px;color:var(--secondary-text-color)">' + sum.join(' · ') + '</div>' : '') : '';
     const head = '<div style="display:flex;align-items:center;gap:10px">' + circ(BLU, 'mdi:history', 34) + '<div style="min-width:0;flex:1"><div style="font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">' + window.__majE(this._c.title || 'Historique des mises à jour') + '</div><div style="font-size:12px;color:var(--secondary-text-color)">' + (evs === null ? 'Chargement…' : (found ? nI + ' sur ' + nIAll + ' installée' + (nIAll > 1 ? 's' : '') + ' : ' + (this._el ? e(this._el.n) : 'recherche « ' + e(this._q.trim()) + ' »') : nI ? nI + ' installée' + (nI > 1 ? 's' : '') + ' sur les ' + this._c.days + ' derniers jours' + ((cnt.app || nDk) ? ' (dont ' + [cnt.app ? cnt.app + ' app' + (cnt.app > 1 ? 's' : '') : '', nDk ? nDk + ' Dockhand' : ''].filter(z => z).join(', ') + ')' : '') : 'Aucune mise à jour installée sur les ' + this._c.days + ' derniers jours')) + '</div></div>' + (nI ? '<span style="font-size:22px;font-weight:800;color:' + mixC(BLU) + '">' + nI + '</span>' : '') + '</div>';
     /* filtre Dockhand : prochain passage planifié et résultat du dernier, par serveur */
     const nextOf = p => { const s = this._hass.states[p.next], t = s ? Date.parse(s.state) : NaN; return !isNaN(t) && t > Date.now() && (s.attributes || {}).enabled !== false ? t : null; };
@@ -3352,8 +3496,12 @@ class MajHistoCard extends HTMLElement {
     };
     /* détails d'un élément installé : points d'attention, changelog, lien */
     const det = x => {
-      const fl = this._flags(x);
-      return dockDet(x) + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
+      const fl = this._flags(x).filter(f => f[0] !== 'Avis demandé');
+      const fbT = x.fail || x.dock ? null : window.__majTasks.fbOf('upd:' + x.id, x.to);
+      const who = x.who && x.auto ? '<div style="display:flex;align-items:center;gap:5px;margin-bottom:6px;font-size:11.5px;color:var(--secondary-text-color)"><span style="display:flex;color:' + mixC(MODES.aut[2]) + '">' + ic(MODES.aut[1], 15) + '</span><span>' + (x.who === 'self' ? 'Installée automatiquement par Home Assistant (mise à jour automatique activée sur cet élément)' : 'Installée automatiquement par ' + x.who) + '</span></div>' : '';
+      return who + dockDet(x) + (fl.length ? '<div style="margin-bottom:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ' + (fl.some(f => f[2]) ? RED : GRY) + ' 10%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Points d’attention</div>' + fl.map(f => '<div style="font-size:11.5px;color:var(--primary-text-color);padding:1px 0"><b style="color:' + mixC(f[1]) + '">' + e(f[0]) + '</b> — ' + e(f[3]) + '</div>').join('') + '</div>' : '')
+        + window.__majFbkHtml(this._fbk(x), (u, t) => '<span data-act="url" data-url="' + e(u) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:github', 14) + e(t) + '</span>', { k: 'upd:' + x.id, ver: x.to, name: x.name })
+        + (fbT ? '<div style="margin-bottom:6px">' + window.__majTaskHtml('upd:' + x.id, '', fbT.id) + '</div>' : '')
         + (x.fail ? '' : '<div style="padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:2px">Changelog' + (x.dock && !window.__majVn(x.to) ? '' : ' de la version ' + e(x.to)) + '</div><div data-notes="' + e(x.k) + '">' + (this._notes[x.k] ? this._notesHtml(this._notes[x.k]) : '') + '</div></div>')
         + (x.url ? '<div style="margin-top:6px"><span data-act="url" data-url="' + e(x.url) + '" style="cursor:pointer;display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:14px;font-size:11.5px;font-weight:800;color:' + mixC(BLU) + ';background:color-mix(in srgb, ' + BLU + ' 14%, transparent);border:1px solid color-mix(in srgb, ' + BLU + ' 30%, transparent)">' + ic('mdi:open-in-new', 14) + 'Notes complètes</span></div>' : '');
     };
@@ -3414,7 +3562,7 @@ class MajHistoCard extends HTMLElement {
     const nNs = Object.keys(this._nst || {}).length, kb = Math.round(JSON.stringify(this._nst || {}).length / 1024);
     const foot = '<div style="display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--divider-color);font-size:11px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">Mémoire des changelogs : ' + nNs + ' note' + (nNs > 1 ? 's' : '') + ' · ' + kb + ' Ko</span><span data-act="purge" style="cursor:pointer;user-select:none;touch-action:manipulation;padding:4px 12px;border-radius:14px;font-weight:800;color:hsl(6, 85%, 56%);background:color-mix(in srgb, hsl(6, 85%, 56%) 14%, transparent);border:1px solid color-mix(in srgb, hsl(6, 85%, 56%) 30%, transparent)">Purger</span></div>';
     const leg = [vis.some(g => g.some(x => !x.fail && (!x.dock || x.by))) ? ['man', 'aut'] : [], vis.some(g => g.some(x => x.dock && !x.ha && !x.fail && !x.by)) ? ['dk'] : []].reduce((o, l) => o.concat(l), []);
-    const legend = leg.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:var(--secondary-text-color)">' + leg.map(m => '<span style="display:inline-flex;align-items:center;gap:7px">' + mBall(m, 'flex:none;') + { man: 'À la main', aut: 'Automatique (' + (vis.some(g => g.some(x => x.dock && x.auto)) ? 'Update Manager ou Dockhand' : 'Update Manager') + ')', dk: 'Conteneur, origine inconnue' }[m] + '</span>').join('') + '</div>' : '';
+    const legend = leg.length ? '<div style="display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:11.5px;color:var(--secondary-text-color)">' + leg.map(m => '<span style="display:inline-flex;align-items:center;gap:7px">' + mBall(m, 'flex:none;') + { man: 'À la main', aut: 'Automatique', dk: 'Conteneur, origine inconnue' }[m] + '</span>').join('') + '</div>' : '';
     if (!this._root.querySelector('[data-z="body"]')) this._root.innerHTML = '<style>' + window.__majPairCss + '.mh-q{flex:1;min-width:0;height:34px;border:0;outline:0;padding:0;background:transparent;color:var(--primary-text-color);font:inherit;font-size:16px}.mh-q::placeholder{color:var(--secondary-text-color);font-size:13px;opacity:1}.mh-q::-webkit-search-cancel-button{display:none}</style><div style="' + BOX + '"><div data-z="head"></div><div data-z="find" style="display:none;margin-top:8px"><div style="display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:12px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--secondary-text-color)">' + ic('mdi:magnify', 18) + '<input data-q class="mh-q" type="search" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Chercher un élément" placeholder="Chercher un élément par son nom"><span data-act="qx" data-z="qx" role="button" aria-label="Effacer la recherche" style="display:none;cursor:pointer;padding:6px 0 6px 6px;touch-action:manipulation">' + ic('mdi:close', 18) + '</span></div><div data-z="sug"></div></div><div data-z="chips"></div><div data-z="body"></div></div>';
     const Z = k => this._root.querySelector('[data-z="' + k + '"]');
     Z('head').innerHTML = head; Z('chips').innerHTML = chipsF; Z('body').innerHTML = body + foot + legend;
@@ -3458,8 +3606,8 @@ class MajHistoCard extends HTMLElement {
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "show_search", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_search": "Afficher la recherche par nom", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
-  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }, { value: 'err', label: 'Échecs' }], false));
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "fbk", "label": "Avis demandé"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "show_search", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_search": "Afficher la recherche par nom", "pair_hours": "Regrouper une paire installée à moins de", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'fbk', label: 'Avis demandé' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }, { value: 'err', label: 'Échecs' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
 
@@ -3890,11 +4038,12 @@ class MajTasksCard extends HTMLElement {
       body += '<div style="' + (gi ? 'border-top:1px solid var(--divider-color);' : '') + 'padding:8px 0 6px">'
         + '<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + '<span style="color:' + mx(k.indexOf('upd:') === 0 ? MK.AMB : MK.VIO) + ';display:flex">' + ic(k.indexOf('upd:') === 0 ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span><span style="flex:1;min-width:0;' + (two ? 'line-height:1.35' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis') + '">' + (two ? window.__majPairName(nm) : e(nm)) + '</span></div>' + (two ? '<div style="margin:2px 0 4px 22px">' + window.__majPairLines(h, PR, pid) + '</div>' : '')
         + ts.map(x => {
-          const st = this._status(x), V = x.done ? MK.GRY : MK.VIO;
+          const stE = x.fb && h ? h.states[window.__majKeyEnt(h, x.k)] : null, old = stE && window.__majFbkOld(x.ver, [stE.attributes.installed_version, stE.attributes.latest_version]);
+          const st = old ? ['Version normale sortie : avis plus utile', MK.GRY] : this._status(x), V = x.done ? MK.GRY : MK.VIO;
           return '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;padding:4px 6px 4px 4px;border-radius:8px;border-left:3px solid ' + V + ';background:color-mix(in srgb, ' + V + ' 7%, transparent)' + (x.done ? ';opacity:.6' : '') + '">'
             + '<span data-act="done" data-k="' + e(x.id) + '" style="flex:none;cursor:pointer;touch-action:manipulation;margin-top:1px;width:18px;height:18px;border-radius:5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ' + V + ';background:' + (x.done ? V : 'transparent') + '">' + (x.done ? ic('mdi:check', 13) : '') + '</span>'
             + '<div style="flex:1;min-width:0"><div style="font-size:12px;line-height:1.35;color:var(--primary-text-color);white-space:pre-wrap;word-break:break-word' + (x.done ? ';text-decoration:line-through' : '') + '">' + e(x.txt) + '</div>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (two && k.indexOf('upd:') === 0 && h.states[x.k.slice(4)] ? chip(window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][0], window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][2]) : '') + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div></div>'
+            + '<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:3px">' + (two && k.indexOf('upd:') === 0 && h.states[x.k.slice(4)] ? chip(window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][0], window.__majRoles[window.__majRole(h, h.states[x.k.slice(4)])][2]) : '') + (x.ver ? chip(x.ver, MK.VIO) : '') + (st && !x.done ? chip(st[0], st[1]) : '') + chip(x.done && x.dt ? 'faite le ' + new Date(x.dt * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : 'ajoutée le ' + new Date(x.at * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }), MK.GRY) + '</div>' + T.fbBtns(x) + '</div>'
             + '<span data-act="del" data-k="' + e(x.id) + '" title="Supprimer" style="flex:none;cursor:pointer;touch-action:manipulation;color:var(--secondary-text-color);display:flex;padding:2px">' + ic('mdi:delete-outline', 17) + '</span></div>';
         }).join('') + '</div>';
     });
@@ -3909,6 +4058,8 @@ class MajTasksCard extends HTMLElement {
     if (!t) return;
     const a = t.getAttribute('data-act'), k = t.getAttribute('data-k'), T = window.__majTasks;
     if (a === 'f') { this._f = t.getAttribute('data-v'); this._render(); }
+    else if (a === 'open') window.open(t.getAttribute('data-url'), '_blank', 'noopener');
+    else if (a === 'fbdel') T.fbDel(k);
     else if (a === 'done') T.done(k);
     else if (a === 'del') { if (window.confirm('Supprimer cette tâche ?')) T.del(k); }
     else if (a === 'clr') { const d = T.list().filter(x => x.done); if (d.length && window.confirm('Effacer ' + d.length + ' tâche' + (d.length > 1 ? 's' : '') + ' terminée' + (d.length > 1 ? 's' : '') + ' ?')) { d.forEach(x => { delete T.s[x.id]; }); T.patch({}, d.map(x => x.id)); } }

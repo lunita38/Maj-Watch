@@ -17,9 +17,11 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.11.1
+## Dernière version : 1.12.0
 
-- **Bandeau de redémarrage** : une seule liste, repliée par défaut, montre les intégrations déjà installées mais pas encore actives et celles qu'Update Manager installera avant le prochain redémarrage.
+- **Filtre « Avis demandé »** dans Mises à jour, Pré-versions et Historique : il retrouve les versions dont l'auteur demande un retour, avec un lien vers la bonne page GitHub. Une demande de pré-version disparaît quand la version normale est sortie.
+- **Ajouter en tâche** en un appui ; la tâche a ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis ».
+- **Historique** : la légende dit « Automatique », et le détail de chaque ligne précise par qui.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -67,7 +69,7 @@ La première observation d'un élément sert de référence et ne notifie pas. L
 
 ## À la main ou automatique
 
-Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager ou un passage planifié de Dockhand. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
+Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour « automatique ». Le détail de la ligne dit par qui : Update Manager, un passage planifié de Dockhand, ou Home Assistant quand la mise à jour automatique est activée sur l'élément (le Supervisor, par exemple). Une installation sans trace automatique est considérée comme faite à la main. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
 
 ## Recherche dans l'Historique
 
@@ -201,6 +203,14 @@ La carte Mises à jour lit le changelog à la recherche de prérequis : version 
 
 Le mot « breaking change » (et « rupture de compatibilité ») est surligné en rouge dans les notes de version. La carte Mises à jour ajoute une puce « Rupture annoncée » sur la ligne concernée, un filtre « Ruptures » et classe ces éléments plus haut.
 
+## Avis demandé par l'auteur
+
+Certains changelogs demandent aux utilisateurs de tester ou de donner leur avis sur GitHub (« please test and report any feedback », « feedback is welcome in #37 », « n'hésitez pas à signaler »). Les cartes **Mises à jour**, **Pré-versions** et **Historique** les repèrent : une pastille « Avis demandé » sur la ligne, un filtre du même nom, et dans le détail la phrase de l'auteur avec un bouton qui ouvre la bonne page GitHub (la discussion citée, sinon les issues du projet). Dans l'Historique, le filtre retrouve ce que tu viens d'installer et que l'auteur aimerait te voir commenter.
+
+À côté, **Ajouter en tâche** crée en un appui une tâche « Donner mon avis » liée à cette version. L'encart disparaît alors : la tâche le remplace, avec ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis » (la tâche est retirée et l'encart revient). Une fois la tâche cochée, l'encart reste masqué.
+
+La détection repose sur des phrases courantes, en anglais et en français : une formulation inhabituelle peut passer inaperçue. Une demande faite pour une pré-version disparaît quand la version normale est sortie ; si tu l'avais mise en tâche, la carte Tâches indique qu'elle n'est plus utile, sans la supprimer. Un simple remerciement (« thanks for the report ») n'est pas compté. Les conteneurs Dockhand ne sont pas analysés.
+
 ## Indicateurs de dépôt
 
 Avec un jeton GitHub, les cartes **Pré-versions** et **Projets abandonnés** affichent pour chaque dépôt : *Archivé*, *Renommé : nouveau nom*, *Dépôt introuvable*, le dernier commit et le nombre d'issues ouvertes.
@@ -228,7 +238,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Carte | Type | Rôle |
 |---|---|---|
 | En-tête | `custom:maj-header-card` | Résumé, accès rapide aux autres cartes, actualiser, purger les mémoires, redémarrer HA (configuration vérifiée avant), quota GitHub avec un petit graphique des requêtes utilisées sur 24 h. |
-| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), filtres, tris, installation groupée. Prochain redémarrage planifié et ce qui l'attend. |
+| Mises à jour | `custom:maj-updates-card` | Mises à jour en attente classées par catégorie, avec icônes de risque (redémarrage, application coupée, changement majeur, rupture annoncée), avis demandé par l'auteur, filtres, tris, installation groupée. Prochain redémarrage planifié et ce qui l'attend. |
 | Pré-versions | `custom:maj-prerelease-card` | Pré-versions du marketplace non proposées dans les mises à jour, avec filtres par type et tris. Signale les projets dont la stable est périmée. |
 | Projets abandonnés | `custom:maj-fork-card` | Éléments sans mise à jour depuis longtemps, avec alternatives du marketplace ou forks GitHub réellement modifiés. |
 | Historique | `custom:maj-histo-card` | Mises à jour installées sur les derniers jours : manuelles ou automatiques, suspectes, répétées. Application et intégration liées sur une seule ligne, recherche par nom, conteneurs Dockhand. |
@@ -244,7 +254,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Toutes | `title` | titre d'origine | Remplace le titre. |
 | En-tête | `show_quota`, `show_refresh`, `show_purge`, `show_restart` | `true` | Affiche ou masque la pastille GitHub et chaque bouton. |
 | En-tête | `confirm_restart` | `true` | Demande confirmation avant le redémarrage. |
-| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `read`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `rst`, `pre`, `app`, `sch`. |
+| Mises à jour | `default_filter`, `default_sort` | `all`, `grp` | Filtre et tri au chargement. Filtres possibles : `all`, `pin`, `unread`, `read`, `maj`, `brk` (ruptures annoncées), `prq` (prérequis non remplis ou à vérifier), `sec`, `fix`, `fbk` (avis demandé), `rst`, `pre`, `app`, `sch`. |
 | Mises à jour | `show_plan`, `show_skipped` | `true` | Bloc « À prévoir », mises à jour ignorées. |
 | Mises à jour | `show_next_restart` | `true` | Affiche la date du prochain redémarrage planifié. |
 | Mises à jour | `auto_pairs` | `true` | Détection automatique des paires application + intégration. |
@@ -257,7 +267,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Notes | `default_filter`, `default_sort` | `all`, `rec` | Filtre (`all`, `pend`, `upd`, `repo`, `pin`, `unread`, `read`, `task`, `notask`, `gone`) et tri (`rec`, `old`, `az`) au chargement. |
 | Mises à jour, Pré-versions, Projets abandonnés, Dépréciations | `show_readall` | `true` | Affiche le raccourci « Tout lu / Rien lu ». |
 | Tâches | `default_filter`, `show_clear` | `open`, `true` | Filtre au chargement (`open`, `done`, `all`), bouton « Effacer les tâches terminées ». |
-| Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
+| Pré-versions | `default_filter`, `default_sort` | `all`, `rec` | Filtre et tri au chargement (le filtre accepte aussi `unread`, `read` et `fbk`, avis demandé). |
 | Pré-versions | `old_months` | `6` | Au-delà de cet écart, la stable est dite périmée. |
 | Pré-versions | `recent_days` | `7` | Fenêtre du filtre « Récentes ». |
 | Projets abandonnés | `inactive_months` | `6` | Inactif depuis plus de N mois. |
@@ -265,7 +275,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Projets abandonnés | `default_filter`, `default_sort` | `rel`, `age` | Filtre et tri au chargement (le filtre accepte aussi `unread` et `read`). |
 | Historique | `days` | `7` | Période affichée (1 à 90 jours). |
 | Historique | `show_search` | `true` | Affiche la recherche par nom. |
-| Historique | `default_filter` | `all` | Filtre au chargement. |
+| Historique | `default_filter` | `all` | Filtre au chargement (dont `fbk`, avis demandé). |
 | Historique | `pair_hours` | `6` | Écart maximum, en heures (0 à 48), pour regrouper l'application et son intégration. `0` : ne pas regrouper. |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
 | Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |
