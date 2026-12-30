@@ -17,9 +17,11 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.11.1
+## Dernière version : 1.12.0
 
-- **Bandeau de redémarrage** : une seule liste, repliée par défaut, montre les intégrations déjà installées mais pas encore actives et celles qu'Update Manager installera avant le prochain redémarrage.
+- **Filtre « Avis demandé »** dans Mises à jour, Pré-versions et Historique : il retrouve les versions dont l'auteur demande un retour, avec un lien vers la bonne page GitHub. Une demande de pré-version disparaît quand la version normale est sortie.
+- **Ajouter en tâche** en un appui ; la tâche a ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis ».
+- **Historique** : la légende dit « Automatique », et le détail de chaque ligne précise par qui.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
