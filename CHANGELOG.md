@@ -4,6 +4,7 @@
 
 ### Ajouté
 - **Filtre « Avis demandé »** dans Mises à jour, Pré-versions et Historique : il retrouve les versions dont le changelog demande aux utilisateurs de tester ou de donner leur avis (anglais et français). Une pastille le signale sur la ligne, et le détail montre la phrase de l'auteur avec un bouton vers la bonne page GitHub (discussion ou issue citée, sinon les issues du projet). Clé de filtre `fbk`, utilisable dans `default_filter` et `hidden_filters`.
+- Une demande d'avis faite pour une **pré-version** n'est plus signalée quand sa version normale est sortie. Une tâche déjà créée l'indique, sans être supprimée.
 - **« Ajouter en tâche »** dans cet encart : un appui crée la tâche « Donner mon avis » avec la phrase de l'auteur, et l'encart disparaît. La tâche a deux boutons : « Ouvrir GitHub » et « Ne plus donner mon avis ».
 
 ### Corrigé

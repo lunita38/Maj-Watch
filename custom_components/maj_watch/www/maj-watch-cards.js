@@ -39,17 +39,20 @@ window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|ru
   const LK = /https?:[/][/]github[.]com[/][\w.-]+[/][\w.-]+[/](?:issues|discussions)[^\s)\]>"'`*,]*/i;
   const plain = l => l.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').replace(/https?:[/][/]\S+/g, '').replace(/[*`]{1,3}|__/g, '').replace(/^[\s>#+-]+/, '').replace(/\s+/g, ' ').trim();
   const scan = md => {
-    const out = [], seen = {}; let code = false;
+    const out = [], seen = {}; let code = false, sec = '';
     String(md).replace(/<!--[^]*?-->/g, '').split(/\r?\n/).forEach(l0 => {
       if (/^\s*(```|~~~)/.test(l0)) { code = !code; return; }
-      if (code || out.length >= 3 || l0.length < 12) return;
+      if (code || out.length >= 3) return;
+      const hd = /^\s*#{1,6}\s*[^\w[]*\[?\s*(?:version|release)?\s*([vV]?\d+[.]\d+(?:[.]\d+)*(?:[-+._]?(?:alpha|beta|rc|pre|preview|dev|a|b)[.-]?\d*)?)(?![\w])/i.exec(l0);
+      if (hd) sec = hd[1];
+      if (l0.length < 12) return;
       const t = plain(l0);
       const hit = t.split(/(?<=[.!?])\s+(?=\S)/).filter(s => !GEN.test(s) && ASK.some(r => r.test(s)));
       if (!hit.length) return;
       let q = hit.join(' '); if (q.length > 260) q = q.slice(0, 257).replace(/\s+\S*$/, '') + '…';
       if (seen[q]) return; seen[q] = 1;
       const lk = LK.exec(l0), nb = lk ? null : /(?:^|[\s([])#(\d+)\b/.exec(hit.join(' '));
-      out.push({ q: q, u: lk ? lk[0].replace(/[.;:]+$/, '') : '', n: nb ? nb[1] : '' });
+      out.push({ q: q, u: lk ? lk[0].replace(/[.;:]+$/, '') : '', n: nb ? nb[1] : '', v: sec });
     });
     return out;
   };
@@ -64,6 +67,22 @@ window.__majBrk = h => String(h).replace(/(breaking[ -]?changes?|\bbreaking\b|ru
     }
     return r;
   };
+  /* une demande faite pour une pré-version n'a plus d'intérêt quand la version normale est sortie.
+     known = versions connues de l'élément (installée, disponible, stable), pre = la version est-elle encore une pré-version sur GitHub (undefined : inconnu) */
+  const PRE = /^[vV]?\d+(?:[.]\d+)*[-+._]?(?:alpha|beta|rc|pre|preview|dev|snapshot|a|b)(?![a-z])/i;
+  const num = v => { const m = /^[vV]?(\d+(?:[.]\d+)*)/.exec(String(v == null ? '' : v).trim()); return m ? m[1].split('.').map(Number) : null; };
+  const cmp = (x, y) => { const a = num(x), b = num(y); if (!a || !b) return null; for (let i = 0; i < Math.max(a.length, b.length); i++) { const p = a[i] || 0, q = b[i] || 0; if (p !== q) return p > q ? 1 : -1; } return 0; };
+  window.__majFbkOld = (ver, known) => PRE.test(String(ver || '').trim()) && (known || []).some(k => { const c = k ? cmp(k, ver) : null; return c !== null && (c > 0 || (c === 0 && !PRE.test(k))); });
+  window.__majFbkKeep = (list, ver, known, pre) => !list.length ? list : list.filter(x => {
+    const v = x.v || ver, kn = (known || []).concat([ver]);
+    if (window.__majFbkOld(v, kn)) return false;
+    /* « the release candidate for 3.0.0 is out » : sans objet une fois la 3.0.0 sortie */
+    const t = /\b(?:release candidate|rc|beta|alpha|pre-?release|preview)\b[^.]{0,20}?\b[vV]?(\d+[.]\d+(?:[.]\d+)?)(?![\w.-]*(?:alpha|beta|rc))/i.exec(x.q);
+    if (t && kn.some(k => k && !PRE.test(k) && cmp(k, t[1]) >= 0 && !(k === ver && pre))) return false;
+    /* version au numéro normal publiée d'abord en pré-version, puis promue */
+    if (!PRE.test(v) && /^pre-?release\b|\bbefore (?:the )?(?:final|stable|promot|general)/i.test(x.q) && (pre === false || kn.some(k => k && cmp(k, v) > 0))) return false;
+    return true;
+  });
   /* lien d'une demande : celui de la phrase, sinon le numéro cité, sinon les issues du projet */
   const url = (x, repo) => x.u || (repo ? 'https://github.com/' + repo + '/issues' + (x.n ? '/' + x.n : '') : '');
   /* encart commun aux trois cartes ; btn(url, texte) rend un bouton de la carte ; tk = { k, ver, name, mode } pour l'ajout en tâche */
@@ -1769,6 +1788,7 @@ const build = (variables, hass) => {
     if (n0.up && n0.up.items) n0.up.items.forEach(x => { r.fbk = r.fbk.concat(wr(window.__majFbk(x.body || ''), n0.up.repo).filter(y => !r.fbk.some(z => z.q === y.q))); });
     return (ANA[k] = r);
   };
+  const fbkOf = s => { const an2 = anOf(s), a = s.attributes || {}, pf = (window.__majPreFlag || {})[s.entity_id]; return an2 ? window.__majFbkKeep(an2.fbk, a.latest_version, [a.installed_version], pf === undefined ? undefined : pf !== '' && pf === a.latest_version) : []; };
   const prqOf = s => {
     const an2 = anOf(s);
     if (!an2 || !an2.reqs || !an2.reqs.length) return null;
@@ -1883,7 +1903,7 @@ const build = (variables, hass) => {
     const PQC = { ok: [GRN, 'mdi:check-circle'], ko: [RED, 'mdi:close-circle'], unk: [AMB, 'mdi:help-circle'] };
     const prqBlk = prq ? `<div style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, ${prq.ko.length ? RED : (prq.unk.length ? AMB : GRN)} 9%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color);margin-bottom:3px">Prérequis annoncés dans le changelog</div>${prq.it.map(x => `<div style="display:flex;align-items:flex-start;gap:6px;padding:2px 0"><span style="flex:none;display:flex;margin-top:1px;color:${mixC(PQC[x.st][0])}">${ic(PQC[x.st][1], 15)}</span><div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:700;color:var(--primary-text-color);word-break:break-word">${esc(x.label)}<span style="font-weight:600;color:var(--secondary-text-color)">${x.have && x.have !== 'installé' ? ' · tu as ' + esc(x.have) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></div><div style="font-size:10.5px;color:var(--secondary-text-color);word-break:break-word">« ${esc(x.line)} »</div></div></div>`).join('')}</div>` : '';
     const notesBlk = !notes ? '' : big ? `<div style="margin-top:6px;padding:8px 10px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><div style="font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)">Changelog</div><div data-notes="${id}" style="margin-top:4px">${notes}</div></div>` : `<details ${nOpen ? 'open' : ''} style="margin-top:6px;padding:6px 8px;border-radius:10px;background:color-mix(in srgb, var(--primary-text-color) 5%, transparent)"><summary data-maj="toggle" data-mid="n:${id}" style="touch-action:manipulation;list-style:none;cursor:pointer;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--secondary-text-color)"><span>Changelog</span><span data-ncnt style="font-weight:600;letter-spacing:0;text-transform:none"></span><span style="flex:1"></span><span class="maj-chev" style="display:flex;transform:${nOpen ? 'rotate(180deg)' : 'none'}">${ic('mdi:chevron-down', 18)}</span></summary><div data-notes="${id}" style="margin-top:4px">${notes}</div></details>`;
-    const an3 = anOf(s), fbkBlk = an3 ? window.__majFbkHtml(an3.fbk, (u, t) => btn('open', id, t, 'mdi:github', BLU, 'data-url="' + esc(u) + '"'), { k: 'upd:' + id, ver: a.latest_version, name: nm, mode: 'maj' }) : '';
+    const fbkBlk = window.__majFbkHtml(fbkOf(s), (u, t) => btn('open', id, t, 'mdi:github', BLU, 'data-url="' + esc(u) + '"'), { k: 'upd:' + id, ver: a.latest_version, name: nm, mode: 'maj' });
     return { top: bar + rkChips + infos + prqBlk, end: fbkBlk + notesBlk + acts };
   };
   /* paire : boutons communs, puis un onglet par élément (deux colonnes dès que la place le permet) */
@@ -1950,7 +1970,7 @@ const build = (variables, hass) => {
     const needB = cst ? window.__majNeedMerge(needsOf(s).filter(x => x.st !== 'ok' || x.warn)).map(x => `<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;padding:5px 8px;border-radius:7px;border:1.5px solid ${NC[x.warn ? 'ko' : x.st][0]};font-size:11.5px;font-weight:800;line-height:1.3;color:var(--primary-text-color);background:color-mix(in srgb, ${NC[x.warn ? 'ko' : x.st][0]} 18%, transparent)"><span style="display:flex;color:${mixC(NC[x.warn ? 'ko' : x.st][0])}">${ic(NC[x.warn ? 'ko' : x.st][1], 15)}</span><span style="min-width:0">${esc(x.label)}</span></div>`).join('') : '';
     const bans = needB + bansOf(cst ? pairOrd(s).filter(x => x === s || cOn) : [s]);
     const vLine = x => { const xa = x.attributes || {}, on = x.state === 'on' || waiting(x.entity_id), r = ROLES[roleK(x)]; return `<div style="display:flex;align-items:center;gap:4px;min-width:0"><span style="display:flex;color:${mixC(r[2])}">${ic(r[1], 14)}</span><span style="flex:none;width:68px">${r[0]}</span><span style="min-width:0;overflow-wrap:anywhere">${esc(xa.installed_version || '?')}${on ? ' → <b style="color:' + mixC(VK[vkind(x)][1]) + '">' + esc(xa.latest_version || '?') + '</b>' + (waiting(x.entity_id) ? ' · en attente' : '') : ' · à jour'}</span></div>`; };
-    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', (an && an.fbk.length) || (cOn && anOf(cst) && anOf(cst).fbk.length) ? pill('Avis demandé', BLU, 'mdi:comment-question-outline', window.__majFbkTip) : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
+    const pills = [pre ? pill('Pré-version', PUR, 'mdi:flask-outline', 'Version bêta : peut être décochée pour ne pas l’installer avec les autres.') : '', an && an.fix ? pill('Corrige ta version', AMB, 'mdi:bandage', 'Le changelog mentionne un problème de ta version installée.') : '', fbkOf(s).length || (cOn && fbkOf(cst).length) ? pill('Avis demandé', BLU, 'mdi:comment-question-outline', window.__majFbkTip) : '', sc ? pill('Auto ' + fmtAt(sc.execute_at) + (csc ? ' · ' + roleOf(s).toLowerCase() : ''), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : '', csc ? pill('Auto ' + fmtAt(csc.execute_at) + ' · ' + roleOf(cst).toLowerCase(), TEAL, 'spook:backup-clock', 'Installation planifiée par Update Manager.') : ''].filter(z => z).join('');
     const gg = flat ? GR.filter(z => z[0] === grpOf(s))[0] : null;
     const gt = gg ? '<span style="font-weight:700;color:' + mixC(gg[3]) + '">' + esc(gg[1]) + '</span> · ' : '';
     const sel = !!SEL[id];
@@ -1993,7 +2013,7 @@ const build = (variables, hass) => {
     read: s => window.__majRead.has('upd:' + s.entity_id + '@' + (s.attributes || {}).latest_version),
     sec: s => { const an2 = anOf(s); return !!(an2 && (an2.sec || an2.hot)); },
     fix: s => { const an2 = anOf(s); return !!(an2 && an2.fix); },
-    fbk: s => { const an2 = anOf(s); return !!(an2 && an2.fbk.length); },
+    fbk: s => fbkOf(s).length > 0,
     rst: s => risksOf(s).some(x => x[4]),
     pre: s => isPre(s),
     app: s => grpOf(s) === 'app',
@@ -2138,7 +2158,8 @@ const PU_FLT = {
 /* demandes d'avis des pré-versions d'un élément (relevées avant la coupe des notes à 5 000 caractères) */
 const PU_FBK = x => {
   const c = x._nt, out = [];
-  if (c && c.m) x.pres.forEach(p => ((c.f ? c.f[p.tag] : window.__majFbk(c.m[p.tag])) || []).forEach(y => { if (!out.some(z => z.q === y.q)) out.push(Object.assign({ repo: x.full }, y)); }));
+  const kn = [x.stable && x.stable.tag, x.inst, x.latest].concat(x.pres.map(p => p.tag));
+  if (c && c.m) x.pres.forEach(p => window.__majFbkKeep((c.f ? c.f[p.tag] : window.__majFbk(c.m[p.tag])) || [], p.tag, kn, true).forEach(y => { if (!out.some(z => z.q === y.q)) out.push(Object.assign({ repo: x.full }, y)); }));
   return out;
 };
 const PU_SRT = {
@@ -3051,7 +3072,9 @@ class MajHistoCard extends HTMLElement {
     if (x.fail || x.dock) return [];
     const s = (this._nst || {})[x.k], n = this._notes[x.k];
     const l = s ? s.f || window.__majFbk(s.x) : n ? window.__majFbk(n.text) : [], repo = l.length ? window.__majOwnRepo(x.url) : '';
-    return l.map(y => Object.assign({ repo: repo }, y));
+    if (!l.length) return l;
+    const a = ((this._hass.states[x.id] || {}).attributes) || {}, pf = (window.__majPreFlag || {})[x.id];
+    return window.__majFbkKeep(l, x.to, [a.installed_version, a.latest_version], pf === undefined || a.latest_version !== x.to ? undefined : pf === x.to).map(y => Object.assign({ repo: repo }, y));
   }
   _flags0(x) {
     const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)', BLU = 'hsl(205, 85%, 55%)';
@@ -4015,7 +4038,8 @@ class MajTasksCard extends HTMLElement {
       body += '<div style="' + (gi ? 'border-top:1px solid var(--divider-color);' : '') + 'padding:8px 0 6px">'
         + '<div style="display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:var(--primary-text-color)">' + '<span style="color:' + mx(k.indexOf('upd:') === 0 ? MK.AMB : MK.VIO) + ';display:flex">' + ic(k.indexOf('upd:') === 0 ? 'mdi:package-up' : 'mdi:flask-outline', 16) + '</span><span style="flex:1;min-width:0;' + (two ? 'line-height:1.35' : 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis') + '">' + (two ? window.__majPairName(nm) : e(nm)) + '</span></div>' + (two ? '<div style="margin:2px 0 4px 22px">' + window.__majPairLines(h, PR, pid) + '</div>' : '')
         + ts.map(x => {
-          const st = this._status(x), V = x.done ? MK.GRY : MK.VIO;
+          const stE = x.fb && h ? h.states[window.__majKeyEnt(h, x.k)] : null, old = stE && window.__majFbkOld(x.ver, [stE.attributes.installed_version, stE.attributes.latest_version]);
+          const st = old ? ['Version normale sortie : avis plus utile', MK.GRY] : this._status(x), V = x.done ? MK.GRY : MK.VIO;
           return '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;padding:4px 6px 4px 4px;border-radius:8px;border-left:3px solid ' + V + ';background:color-mix(in srgb, ' + V + ' 7%, transparent)' + (x.done ? ';opacity:.6' : '') + '">'
             + '<span data-act="done" data-k="' + e(x.id) + '" style="flex:none;cursor:pointer;touch-action:manipulation;margin-top:1px;width:18px;height:18px;border-radius:5px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;color:#fff;border:2px solid ' + V + ';background:' + (x.done ? V : 'transparent') + '">' + (x.done ? ic('mdi:check', 13) : '') + '</span>'
             + '<div style="flex:1;min-width:0"><div style="font-size:12px;line-height:1.35;color:var(--primary-text-color);white-space:pre-wrap;word-break:break-word' + (x.done ? ';text-decoration:line-through' : '') + '">' + e(x.txt) + '</div>'

@@ -207,7 +207,7 @@ Certains changelogs demandent aux utilisateurs de tester ou de donner leur avis 
 
 À côté, **Ajouter en tâche** crée en un appui une tâche « Donner mon avis » liée à cette version. L'encart disparaît alors : la tâche le remplace, avec ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis » (la tâche est retirée et l'encart revient). Une fois la tâche cochée, l'encart reste masqué.
 
-La détection repose sur des phrases courantes, en anglais et en français : une formulation inhabituelle peut passer inaperçue. Un simple remerciement (« thanks for the report ») n'est pas compté. Les conteneurs Dockhand ne sont pas analysés.
+La détection repose sur des phrases courantes, en anglais et en français : une formulation inhabituelle peut passer inaperçue. Une demande faite pour une pré-version disparaît quand la version normale est sortie ; si tu l'avais mise en tâche, la carte Tâches indique qu'elle n'est plus utile, sans la supprimer. Un simple remerciement (« thanks for the report ») n'est pas compté. Les conteneurs Dockhand ne sont pas analysés.
 
 ## Indicateurs de dépôt
 
