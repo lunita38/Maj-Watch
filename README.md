@@ -67,7 +67,7 @@ La première observation d'un élément sert de référence et ne notifie pas. L
 
 ## À la main ou automatique
 
-Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour Update Manager ou un passage planifié de Dockhand. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
+Dans la carte **Historique**, une icône posée sur la frise dit comment chaque mise à jour a été installée : personnage bleu pour « à la main », robot violet pour « automatique ». Le détail de la ligne dit par qui : Update Manager, un passage planifié de Dockhand, ou Home Assistant quand la mise à jour automatique est activée sur l'élément (le Supervisor, par exemple). Une installation sans trace automatique est considérée comme faite à la main. Une paire dont un élément a été installé à la main et l'autre automatiquement a les deux icônes. La légende est tout en bas de la carte.
 
 ## Recherche dans l'Historique
 
