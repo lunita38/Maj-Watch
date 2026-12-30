@@ -1,5 +1,13 @@
 # Journal des versions
 
+## Non publié
+
+### Ajouté
+- **Filtre « Avis demandé »** dans Mises à jour, Pré-versions et Historique : il retrouve les versions dont le changelog demande aux utilisateurs de tester ou de donner leur avis (anglais et français). Une pastille le signale sur la ligne, et le détail montre la phrase de l'auteur avec un bouton vers la bonne page GitHub (discussion ou issue citée, sinon les issues du projet). Clé de filtre `fbk`, utilisable dans `default_filter` et `hidden_filters`.
+
+### Modifié
+- **Pré-versions** : les notes sont relues une fois depuis GitHub après la mise à jour, car une demande d'avis se trouve souvent à la fin d'un long changelog, au-delà de la partie gardée en mémoire.
+
 ## 1.11.1
 
 ### Ajouté
