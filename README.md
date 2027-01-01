@@ -17,11 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.12.0
+## Dernière version : 1.12.1
 
-- **Filtre « Avis demandé »** dans Mises à jour, Pré-versions et Historique : il retrouve les versions dont l'auteur demande un retour, avec un lien vers la bonne page GitHub. Une demande de pré-version disparaît quand la version normale est sortie.
-- **Ajouter en tâche** en un appui ; la tâche a ses boutons « Ouvrir GitHub » et « Ne plus donner mon avis ».
-- **Historique** : la légende dit « Automatique », et le détail de chaque ligne précise par qui.
+- **Historique** : l'heure (`dock_time`) et le créneau (`dock_minutes`) des mises à jour automatiques sont réglables. Utile quand un outil comme Dockwatch installe à heure fixe et que Dockhand ne fait que détecter.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
