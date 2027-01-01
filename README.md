@@ -19,7 +19,7 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 
 ## Dernière version : 1.13.0
 
-- **Historique, conteneurs** : tu peux choisir toi-même le dépôt GitHub (ou la page de changelog) d'une image, et demander à une IA de le chercher (vérifié sur GitHub avant d'être proposé). Des corrections intégrées couvrent AdGuard Home, Portainer, Gitea, etc.
+- **Historique, conteneurs** : tu peux choisir toi-même le dépôt GitHub (ou l'adresse du changelog, lue par Home Assistant) d'une image, et demander à une IA de le chercher (vérifié sur GitHub avant d'être proposé). Des corrections intégrées couvrent AdGuard Home, Portainer, Gitea, etc.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -96,7 +96,7 @@ Une image `latest` remplacée sans changer de numéro apparaît comme « nouvell
 
 Le dépôt est déduit du nom de l'image (`ghcr.io/x/y`, `x/y`, `lscr.io/linuxserver/y`), puis corrigé par une petite table intégrée pour les cas connus. Quand ce n'est pas le bon, ou qu'il n'y en a pas, la ligne sous le changelog permet de :
 
-- **saisir** le dépôt (`owner/nom` ou son adresse GitHub) ou, pour un projet hors GitHub, l'adresse de sa page de changelog (ouverte au toucher, non lue par la carte) ;
+- **saisir** le dépôt (`owner/nom` ou son adresse GitHub) ou, pour un projet hors GitHub, l'adresse de son changelog (flux Atom/RSS, fichier Markdown ou page Web), que Home Assistant lit pour la carte (commande `maj_watch/web_changelog` : https seulement, réseau privé refusé, 1 Mo et 12 s maximum, cache de 3 h) ;
 - **demander à une IA** (un bouton par entité `ai_task`) : seul le nom de l'image part chez elle, le dépôt proposé est vérifié sur GitHub, et rien n'est gardé sans « Utiliser » ;
 - **retirer** ton choix pour revenir à la déduction automatique.
 

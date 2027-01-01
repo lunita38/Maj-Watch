@@ -4,7 +4,7 @@
 
 ### Ajouté
 - **Historique, conteneurs : choisir soi-même la source du changelog.** Sous le changelog d'un conteneur, une ligne discrète indique le dépôt utilisé (« déduit du nom de l'image », « correction connue » ou « choisi par toi ») avec un lien « Changer » (ou « Choisir le dépôt GitHub » quand il n'y en a pas). Le choix est enregistré côté serveur (clé `majlinks`, entrée `dk:<image>`) : il vaut pour tous les appareils et pour tous les conteneurs de la même image.
-- **Projets hors GitHub** : on peut aussi saisir l'adresse de la page de changelog du projet (https). Elle s'ouvre depuis la ligne ; la carte n'en lit pas le contenu. Quand rien n'est connu, un lien « Page de l'image » (Docker Hub ou registre) est proposé.
+- **Lecture hors GitHub** : on peut saisir l'adresse du changelog d'un projet qui n'est pas sur GitHub (flux Atom/RSS, fichier Markdown brut ou page Web). Home Assistant la lit (nouvelle commande serveur `maj_watch/web_changelog`, car le navigateur n'en a pas le droit) et la carte affiche les versions plus récentes que la tienne. Les adresses GitLab et Codeberg de releases sont converties en flux. Garde-fous : https seulement, adresses du réseau privé refusées (redirections comprises), 1 Mo et 12 s maximum, aucun identifiant envoyé, cache de 3 h. Quand rien n'est connu, un lien « Page de l'image » (Docker Hub ou registre) est proposé.
 - **Suggestion d'une IA** (entités `ai_task`, un bouton par IA, comme pour la traduction) : elle propose le dépôt ou la page d'une image. Un dépôt proposé est **vérifié sur GitHub** (il doit exister et avoir des releases) avant d'être proposé ; rien n'est enregistré sans ton appui sur « Utiliser ». Seul le nom de l'image est envoyé à l'IA.
 
 ### Corrigé

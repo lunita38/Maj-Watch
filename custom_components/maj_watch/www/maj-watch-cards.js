@@ -3312,6 +3312,33 @@ class MajHistoCard extends HTMLElement {
     window.__majLinks.patch({ ['dk:' + key]: v }, []);
     done('Enregistré : ' + v);
   }
+  /* changelog hors GitHub : lu par Home Assistant (flux Atom/RSS, Markdown ou page Web), le navigateur n'en a pas le droit */
+  _dkWebLoad(ev, url) {
+    const W = (this._dkW = this._dkW || {}), c = W[url];
+    if (c && (c.loading || Date.now() - c.t < 300000)) return;
+    W[url] = { loading: true, t: Date.now() };
+    const show = () => { const n = this._notes[ev.k], el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (n && el) el.innerHTML = this._notesHtml(n); };
+    this._hass.callWS({ type: 'maj_watch/web_changelog', url: url })
+      .then(r => { W[url] = { res: r, t: Date.now() }; show(); })
+      .catch(er => { W[url] = { err: window.__majErr(er), t: Date.now() }; show(); });
+  }
+  _dkWebHtml(x, src) {
+    const e = this._esc.bind(this), sm = 'font-size:11px;color:var(--secondary-text-color)', c = (this._dkW || {})[src.url] || { loading: true };
+    const host = e(src.url.replace(/^https:[/][/]/, '').split('/')[0]);
+    const lnk = '<a href="' + e(src.url) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">' + host + '</a>';
+    if (c.loading) return '<div style="' + sm + '">Lecture du changelog sur ' + host + '…</div>';
+    if (c.err) return '<div style="' + sm + '">Lecture impossible sur ' + lnk + ' : ' + e(c.err) + '.</div>';
+    const r = c.res || {}, from = x.from;
+    let body = '';
+    if (r.kind === 'feed') {
+      const all = r.entries || [], rel = all.filter(z => window.__majVn(z.title) && from && window.__majVc(z.title, from) > 0), use = (rel.length ? rel : all).slice(0, rel.length ? 8 : 3);
+      body = use.map(z => '<div style="margin-top:6px"><div style="font-size:11.5px;font-weight:800">' + e(z.title) + (z.updated ? ' <span style="font-weight:400;' + sm + '">· ' + e(String(z.updated).slice(0, 16).replace('T', ' ')) + '</span>' : '') + '</div>' + (z.body ? window.__majMd(z.body) : '') + '</div>').join('');
+    } else {
+      const sl = from ? window.__majSlice(r.text || '', from, x.to) : { text: r.text || '' };
+      body = window.__majMd(sl.text || r.text || '');
+    }
+    return '<div style="' + sm + ';margin-bottom:4px">Source : ' + lnk + ' (page ou flux lu par Home Assistant)</div>' + (body || '<div style="' + sm + '">Rien de lisible sur cette page.</div>');
+  }
   _dkRef(x) {
     const l = window.__majDock.repo(this._hass, x.id), r = (this._dkX || {})[x.id] || {}, repo = l.repo || r.repo, v = /^[vV]?\d+[.]\d+/.test(String(x.to)) ? String(x.to) : r.v;
     return !x.ha && repo && window.__majVn(v) ? { repo: repo, v: v, tag: '', url: 'https://github.com/' + repo + '/releases' } : null;
@@ -3319,6 +3346,7 @@ class MajHistoCard extends HTMLElement {
   /* repli : dépôt = lien GitHub des notes de Dockhand ; version cible = dernière release quand Dockhand ne donne qu'une empreinte */
   async _dkResolve(ev) {
     this._dkX = this._dkX || {};
+    { const sw = window.__majDock.repo(this._hass, ev.id); if (sw.url && !ev.ha) { this._dkWebLoad(ev, sw.url); return; } }
     if (this._dkX[ev.id] || ev.ha || this._c.show_upstream === false) return;
     const x = (this._dkX[ev.id] = {});
     try {
@@ -3372,7 +3400,7 @@ class MajHistoCard extends HTMLElement {
     if (x.ha) return '<div style="font-size:11px;color:var(--secondary-text-color)">Le changelog est celui de l’élément dans Home Assistant.</div>';
     if (this._c.show_upstream === false) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog du projet désactivée dans les options de la carte.</div>';
     const src = window.__majDock.repo(this._hass, x.id);
-    if (src.url) return t('Ce projet n’est pas sur GitHub : son changelog s’ouvre sur sa propre page.');
+    if (src.url) return this._dkWebHtml(x, src) + this._dkPick(x);
     if (!/^[vV]?\d+[.]\d+/.test(String(x.to)) && !this._dkRef(x)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.');
     if (!u && !this._dkRef(x)) return t('Projet d’origine inconnu pour cette image.');
     if (u && /GitHub 404/.test(u.err || '')) return t('Projet d’origine non retrouvé sur GitHub.');
