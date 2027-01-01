@@ -3,6 +3,7 @@
 ## À venir
 
 ### Ajouté
+- **Historique : heure des mises à jour automatiques** (option `dock_time`, vide par défaut) pour les installations où un autre outil (Dockwatch, par exemple) installe à heure fixe et où Dockhand ne fait que détecter à une autre heure. Une mise à jour installée entre cette heure et la fin du créneau est notée « Automatique » (le détail dit « créneau de 02:00 »), même si le passage de Dockhand est à une autre heure.
 - **Historique : créneau des mises à jour automatiques Dockhand** réglable (option `dock_minutes`, 10 min par défaut, de 0 à 240). Une mise à jour Dockhand installée au plus tard ce délai après la fin d'un passage planifié est notée « Automatique » ; sinon elle est notée « À la main ». À augmenter si des mises à jour faites par la planification sont notées à la main.
 
 ## 1.12.0
