@@ -1,5 +1,10 @@
 # Journal des versions
 
+## À venir
+
+### Ajouté
+- **Historique : alerte « Ne repart pas correctement »**. Au bout de 15 min (option `after_minutes`, de 0 à 240, 0 = désactivé), la carte vérifie la dernière installation de chaque élément : un conteneur Dockhand qui redémarre en boucle, reste créé sans démarrer, est en pause ou dont le contrôle de santé échoue (unhealthy), ou une application de Home Assistant arrêtée (capteur « en cours d'exécution » éteint, à défaut capteur de mémoire indisponible). L'alerte apparaît en rouge dans les points d'attention de la ligne et dans le filtre « Suspectes ». Elle disparaît d'elle-même quand l'élément repart. Les installations plus anciennes d'un même élément ne sont pas jugées. Pas de notification Home Assistant : choix de Luna (carte Historique seulement).
+
 ## 1.12.1
 
 ### Ajouté
