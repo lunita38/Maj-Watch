@@ -277,6 +277,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Historique | `show_search` | `true` | Affiche la recherche par nom. |
 | Historique | `default_filter` | `all` | Filtre au chargement (dont `fbk`, avis demandé). |
 | Historique | `pair_hours` | `6` | Écart maximum, en heures (0 à 48), pour regrouper l'application et son intégration. `0` : ne pas regrouper. |
+| Historique | `dock_minutes` | `10` | Créneau, en minutes (0 à 240), après la fin d'un passage planifié Dockhand pendant lequel une mise à jour est notée « Automatique ». |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
 | Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |
 | Tendances | `top` | `5` | Éléments par liste (3 à 20). |

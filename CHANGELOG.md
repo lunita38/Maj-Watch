@@ -1,5 +1,10 @@
 # Journal des versions
 
+## À venir
+
+### Ajouté
+- **Historique : créneau des mises à jour automatiques Dockhand** réglable (option `dock_minutes`, 10 min par défaut, de 0 à 240). Une mise à jour Dockhand installée au plus tard ce délai après la fin d'un passage planifié est notée « Automatique » ; sinon elle est notée « À la main ». À augmenter si des mises à jour faites par la planification sont notées à la main.
+
 ## 1.12.0
 
 ### Ajouté
