@@ -286,6 +286,7 @@ Elles fonctionnent en thème clair comme en thème sombre.
 | Historique | `default_filter` | `all` | Filtre au chargement (dont `fbk`, avis demandé). |
 | Historique | `pair_hours` | `6` | Écart maximum, en heures (0 à 48), pour regrouper l'application et son intégration. `0` : ne pas regrouper. |
 | Historique | `dock_time` | vide | Heure (ex. `02:00`) à laquelle un autre outil, comme Dockwatch, installe les mises à jour Dockhand. Une installation entre cette heure et le créneau `dock_minutes` est notée « Automatique ». Vide : on se fie aux passages planifiés de Dockhand. |
+| Historique | `after_minutes` | 15 | Délai après une installation avant de vérifier que le conteneur Dockhand ou l'application repart correctement (en marche, en bonne santé). Sinon : alerte « Ne repart pas correctement », classée « Suspecte ». 0 = pas de vérification. |
 | Historique | `dock_minutes` | `10` | Créneau, en minutes (0 à 240), après la fin d'un passage planifié Dockhand pendant lequel une mise à jour est notée « Automatique ». |
 | Dépréciations | `default_filter` | tous | Correctif affiché au chargement. La rangée « Lecture » (Non lues, Lues) se masque avec `hidden_filters` (`unread`, `read`). |
 | Tendances | `months` | `12` | Période de l'historique (1 à 60 mois). |

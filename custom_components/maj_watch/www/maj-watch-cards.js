@@ -3108,6 +3108,33 @@ class MajHistoCard extends HTMLElement {
     const c = (s.attributes || {}).exit_code, end = (x.dx || {}).end, code = c === null || c === undefined ? null : Number(c);
     return { code: code, t: end ? end.t : null, asked: !!(end && end.asked), oom: !!(end && end.oom), bad: s.state === 'dead' || !!(end && end.oom) || (!(end && end.asked) && code !== null && code !== 0 && code !== 143) };
   }
+  /* « ne repart pas correctement » : jugé une fois le délai écoulé (option after_minutes), sur la dernière installation seulement.
+     Conteneur Dockhand : état (redémarre en boucle, créé sans démarrer, en pause) ou santé (unhealthy). Application de HA : capteur « en cours d'exécution » éteint. */
+  _after(x) {
+    const h = this._hass, D = window.__majDock, mn = this._c.after_minutes === undefined ? 15 : Number(this._c.after_minutes);
+    if (!h || x.fail || x.sch || !(mn > 0) || Date.now() - x.t < mn * 60000) return null;
+    /* dernière installation de chaque élément, calculée une fois par liste (pas de parcours par ligne) */
+    if (!this._lt || this._lt.e !== this._ev) { const m = {}; (this._ev || []).forEach(y => { if (!y.fail && !y.sch && !(m[y.id] >= y.t)) m[y.id] = y.t; }); this._lt = { e: this._ev, m: m }; }
+    if (this._lt.m[x.id] > x.t) return null;
+    const RED = 'hsl(6, 85%, 56%)', dm = m => m < 60 ? m + ' min' : Math.round(m / 60) + ' h', late = dm(Math.round((Date.now() - x.t) / 60000));
+    const o = x.dock ? x : x.seen, why = [];
+    if (o && o.id && D.sib(h, o.id, 'state')) {
+      const st = h.states[D.sib(h, o.id, 'state')], he = h.states[D.sib(h, o.id, 'health')];
+      if (st && /^(restarting|created|paused)$/.test(st.state)) why.push({ restarting: 'il redémarre en boucle', created: 'il est créé mais jamais démarré', paused: 'il est en pause' }[st.state]);
+      if (he && he.state === 'unhealthy') why.push('son contrôle de santé échoue (unhealthy)');
+    }
+    if (x.app && !why.length) {
+      const E = h.entities || {}, dv = (E[x.id] || {}).device_id;
+      if (dv) {
+        const ids = Object.keys(E).filter(k => E[k].device_id === dv && E[k].platform === 'hassio' && h.states[k]);
+        const run = ids.filter(k => k.indexOf('binary_sensor.') === 0 && (E[k].translation_key === 'state' || /running|en_cours_d_execution/.test(k)))[0];
+        const mem = ids.filter(k => /memory|memoire/.test(k))[0];
+        if (run ? h.states[run].state === 'off' : mem && h.states[mem].state === 'unavailable') why.push('l’application est arrêtée');
+      }
+    }
+    if (!why.length) return null;
+    return ['Ne repart pas correctement', RED, true, 'Plus de ' + late + ' après l’installation, ' + why.join(' et ') + '. Si l’arrêt est voulu, tu peux ignorer ce point.'];
+  }
   _cmp(f, t) {
     const p = x => { const q = String(x == null ? '' : x).trim(); if (!/^[vV]?[0-9]+([.][0-9]+)*([-+][^ ]*)?$/.test(q)) return null; return q.replace(/^[vV]/, '').split(/[-+]/)[0].split('.').map(Number); };
     const a = p(f), b = p(t);
@@ -3118,10 +3145,10 @@ class MajHistoCard extends HTMLElement {
   _flags(x) {
     const RED = 'hsl(6, 85%, 56%)', AMB = 'hsl(38, 95%, 50%)', GRY = 'hsl(220, 10%, 55%)';
     if (x.sch) return (x.tries > 1 ? [[x.tries + ' essais de suite', x.gone ? AMB : RED, !x.gone, 'La même erreur s’est répétée à chaque passage.']] : []).concat(x.gone ? [['Planification à supprimer', AMB, false, 'Ce conteneur n’existe plus sur le serveur. Si c’est voulu, supprime sa planification dans Dockhand et les échecs s’arrêteront.']] : x.tries > 1 ? [] : [['Mise à jour ratée', RED, true, 'Dockhand a essayé de mettre à jour ce conteneur et n’y est pas arrivé.']]);
-    const r0 = this._flags0(x);
-    if (!x.dock) return r0;
+    const r0 = this._flags0(x), af = this._after(x);
+    if (!x.dock) return af ? r0.concat([af]) : r0;
     const z = this._stopped(x), when = z && z.t ? new Date(z.t).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
-    return (z ? [[z.bad ? 'Arrêté depuis, en erreur' : 'Arrêté depuis', z.bad ? RED : GRY, z.bad, 'Le conteneur ne tourne plus' + (when ? ' depuis le ' + when : '') + '. ' + (z.oom ? 'Il a manqué de mémoire.' : z.asked ? 'L’arrêt a été demandé.' : z.bad ? 'Il s’est arrêté tout seul' + (z.code === null ? '.' : ', code d’erreur ' + z.code + '.') : 'Arrêt normal.')]] : [])
+    return (af ? [af] : []).concat(z ? [[z.bad ? 'Arrêté depuis, en erreur' : 'Arrêté depuis', z.bad ? RED : GRY, z.bad, 'Le conteneur ne tourne plus' + (when ? ' depuis le ' + when : '') + '. ' + (z.oom ? 'Il a manqué de mémoire.' : z.asked ? 'L’arrêt a été demandé.' : z.bad ? 'Il s’est arrêté tout seul' + (z.code === null ? '.' : ', code d’erreur ' + z.code + '.') : 'Arrêt normal.')]] : [])
       .concat(r0.filter(f => f[0].charAt(0) !== '×').map(f => [f[0], GRY, false, f[3]]));
   }
   /* demandes d'avis du changelog installé (relevées avant la coupe à 10 000 caractères) */
@@ -3771,7 +3798,7 @@ class MajHistoCard extends HTMLElement {
 if (!customElements.get('maj-histo-card')) customElements.define('maj-histo-card', MajHistoCard);
 
 (() => {
-  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "fbk", "label": "Avis demandé"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "dock_time", "selector": {"time": {}}}, {"name": "dock_minutes", "selector": {"number": {"min": 0, "max": 240, "mode": "box", "unit_of_measurement": "min"}}, "default": 10}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "show_search", "selector": {"boolean": {}}, "default": true}], lab = {"title": "Titre", "show_search": "Afficher la recherche par nom", "pair_hours": "Regrouper une paire installée à moins de", "dock_time": "Heure des mises à jour automatiques (outil externe)", "dock_minutes": "Créneau des mises à jour automatiques Dockhand", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"dock_time": "Si un autre outil (Dockwatch…) installe à heure fixe et que Dockhand ne fait que détecter, mets ici son heure (ex. 02:00). Une mise à jour installée entre cette heure et le créneau ci-dessous est notée « Automatique ». Vide = se fier aux passages de Dockhand", "dock_minutes": "Une mise à jour Dockhand installée au plus tard ce nombre de minutes après la fin d’un passage planifié est notée « Automatique », sinon « À la main ». Augmente si tes mises à jour sont notées à la main alors que la planification a tourné", "pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
+  const sch = [{"name": "title", "selector": {"text": {}}}, {"name": "days", "selector": {"number": {"min": 1, "max": 90, "mode": "box", "unit_of_measurement": "jours"}}, "default": 7}, {"name": "default_filter", "selector": {"select": {"mode": "dropdown", "options": [{"value": "all", "label": "Toutes"}, {"value": "sus", "label": "Suspectes"}, {"value": "rep", "label": "Répétées"}, {"value": "maj", "label": "Majeures"}, {"value": "man", "label": "Manuelles"}, {"value": "aut", "label": "Auto"}, {"value": "fbk", "label": "Avis demandé"}, {"value": "app", "label": "Apps"}]}}, "default": "all"}, {"name": "pair_hours", "selector": {"number": {"min": 0, "max": 48, "mode": "box", "unit_of_measurement": "h"}}, "default": 6}, {"name": "dock_time", "selector": {"time": {}}}, {"name": "dock_minutes", "selector": {"number": {"min": 0, "max": 240, "mode": "box", "unit_of_measurement": "min"}}, "default": 10}, {"name": "show_translate", "selector": {"boolean": {}}, "default": true}, {"name": "show_upstream", "selector": {"boolean": {}}, "default": true}, {"name": "show_search", "selector": {"boolean": {}}, "default": true}, {"name": "after_minutes", "selector": {"number": {"min": 0, "max": 240, "mode": "box", "unit_of_measurement": "min"}}, "default": 15}], lab = {"title": "Titre", "after_minutes": "Vérifier qu’un élément repart après sa mise à jour, au bout de", "show_search": "Afficher la recherche par nom", "pair_hours": "Regrouper une paire installée à moins de", "dock_time": "Heure des mises à jour automatiques (outil externe)", "dock_minutes": "Créneau des mises à jour automatiques Dockhand", "show_translate": "Proposer la traduction des changelogs (IA)", "show_upstream": "Afficher aussi le changelog du projet d’origine", "days": "Période affichée", "default_filter": "Filtre au chargement"}, hlp = {"dock_time": "Si un autre outil (Dockwatch…) installe à heure fixe et que Dockhand ne fait que détecter, mets ici son heure (ex. 02:00). Une mise à jour installée entre cette heure et le créneau ci-dessous est notée « Automatique ». Vide = se fier aux passages de Dockhand", "dock_minutes": "Une mise à jour Dockhand installée au plus tard ce nombre de minutes après la fin d’un passage planifié est notée « Automatique », sinon « À la main ». Augmente si tes mises à jour sont notées à la main alors que la planification a tourné", "pair_hours": "Application et intégration compagnon sur une seule ligne. 0 = ne pas regrouper", "days": "Nombre de jours d’historique", "default_filter": "Ignoré si aucune mise à jour ne correspond"};
   if (!customElements.get('maj-histo-card-editor')) customElements.define('maj-histo-card-editor', window.__majFltEditor(sch, lab, hlp, [{ value: 'all', label: 'Toutes' }, { value: 'pin', label: 'Épinglées' }, { value: 'sus', label: 'Suspectes' }, { value: 'rep', label: 'Répétées' }, { value: 'maj', label: 'Majeures' }, { value: 'man', label: 'Manuelles' }, { value: 'aut', label: 'Auto' }, { value: 'fxi', label: 'Corrige une installée' }, { value: 'fxu', label: 'Problème évité' }, { value: 'fbk', label: 'Avis demandé' }, { value: 'app', label: 'Apps' }, { value: 'oth', label: 'Autres' }, { value: 'dk', label: 'Dockhand' }, { value: 'err', label: 'Échecs' }], false));
   MajHistoCard.getConfigElement = () => document.createElement('maj-histo-card-editor');
 })();
