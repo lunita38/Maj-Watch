@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.12.1
+## Dernière version : 1.13.0
 
-- **Historique** : l'heure (`dock_time`) et le créneau (`dock_minutes`) des mises à jour automatiques sont réglables. Utile quand un outil comme Dockwatch installe à heure fixe et que Dockhand ne fait que détecter.
+- **Historique, conteneurs** : tu peux choisir toi-même le dépôt GitHub (ou la page de changelog) d'une image, et demander à une IA de le chercher (vérifié sur GitHub avant d'être proposé). Des corrections intégrées couvrent AdGuard Home, Portainer, Gitea, etc.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -91,6 +91,16 @@ Une image `latest` remplacée sans changer de numéro apparaît comme « nouvell
 **Conteneur arrêté** : si un conteneur ne tourne plus, sa dernière mise à jour porte « Arrêté depuis », en rouge s'il s'est arrêté tout seul en erreur, en gris si l'arrêt était demandé ou normal. Un conteneur arrêté sans mise à jour sur la période n'apparaît pas.
 
 **Applications de Home Assistant** : Dockhand voit aussi leurs conteneurs, ainsi que ceux du Core et du Superviseur, alors que c'est Home Assistant qui les met à jour. Il n'y a donc qu'une ligne, celle de l'application, avec la mention « Aussi vue par Dockhand ». Le rapprochement se fait par le nom du conteneur, à 48 h d'écart au plus si la version est la même, 2 h sinon. Les autres conteneurs de Home Assistant (DNS, audio…) gardent leur ligne, car rien d'autre ne les signale.
+
+### Source du changelog d'un conteneur
+
+Le dépôt est déduit du nom de l'image (`ghcr.io/x/y`, `x/y`, `lscr.io/linuxserver/y`), puis corrigé par une petite table intégrée pour les cas connus. Quand ce n'est pas le bon, ou qu'il n'y en a pas, la ligne sous le changelog permet de :
+
+- **saisir** le dépôt (`owner/nom` ou son adresse GitHub) ou, pour un projet hors GitHub, l'adresse de sa page de changelog (ouverte au toucher, non lue par la carte) ;
+- **demander à une IA** (un bouton par entité `ai_task`) : seul le nom de l'image part chez elle, le dépôt proposé est vérifié sur GitHub, et rien n'est gardé sans « Utiliser » ;
+- **retirer** ton choix pour revenir à la déduction automatique.
+
+Le choix est enregistré côté serveur (`majlinks`, entrée `dk:<image>`) : même résultat sur tous tes appareils et pour tous les conteneurs de la même image.
 
 ## Historique long, tendances et quota
 
