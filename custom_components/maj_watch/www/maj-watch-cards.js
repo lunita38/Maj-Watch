@@ -2842,8 +2842,22 @@ window.__majDock = {
     if (/^https:[/][/]/i.test(man)) return { repo: '', url: man, src: 'man', key: k, page: pg };
     if (man) return { repo: man, url: '', src: 'man', key: k, page: pg };
     if (D.FIX[k]) return { repo: D.FIX[k], url: '', src: 'fix', key: k, page: pg };
+    const im = (D._img || {})[k];
+    if (im && im.ok) return { repo: im.repo, url: '', src: 'img', how: im.how, key: k, page: pg };
     const r = D.links(img).repo;
     return { repo: r, url: '', src: r ? 'auto' : '', key: k, page: pg };
+  },
+  _img: {},
+  /* dépôt et derniers tags d'une image, lus par Home Assistant (étiquette OCI, description Docker Hub) ; le dépôt trouvé est vérifié sur GitHub */
+  imgLoad: (hh, id, done) => {
+    const D = window.__majDock, r0 = D.repo(hh, id), k = r0.key, img = D.image(hh, id);
+    if (!img || D._img[k] || r0.src === 'man' || r0.src === 'fix') return;
+    D._img[k] = { loading: true };
+    hh.callWS({ type: 'maj_watch/image_info', image: img }).then(async res => {
+      const o = { res: res, ok: false, repo: '', how: res.how };
+      if (res.repo) { const c = await D.aiCheck(res.repo).catch(() => ({ ok: false })); if (c.ok) { o.ok = true; o.repo = res.repo; } }
+      D._img[k] = o; done(o);
+    }).catch(() => { D._img[k] = { err: true }; done(null); });
   },
   /* suggestion d'une entité AI Task : dépôt GitHub (vérifié ensuite sur GitHub) ou page de changelog */
   aiAsk: (hh, ai, image) => {
@@ -3347,6 +3361,11 @@ class MajHistoCard extends HTMLElement {
   async _dkResolve(ev) {
     this._dkX = this._dkX || {};
     { const sw = window.__majDock.repo(this._hass, ev.id); if (sw.url && !ev.ha) { this._dkWebLoad(ev, sw.url); return; } }
+    if (!ev.ha) window.__majDock.imgLoad(this._hass, ev.id, o => {
+      if (!o || !o.ok) { const n0 = this._notes[ev.k], e0 = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (n0 && e0) e0.innerHTML = this._notesHtml(n0); return; }
+      this._dkX = {}; Object.keys(this._notes).forEach(q => { if (this._notes[q].dk) this._notes[q].up = null; });
+      this._dkResolve(ev);
+    });
     if (this._dkX[ev.id] || ev.ha || this._c.show_upstream === false) return;
     const x = (this._dkX[ev.id] = {});
     try {
@@ -3366,6 +3385,14 @@ class MajHistoCard extends HTMLElement {
     } catch (e) { delete this._dkX[ev.id]; return; }
     const n = this._notes[ev.k], el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]');
     if (n && el) { n.up = null; el.innerHTML = this._notesHtml(n); this._loadUp(ev); }
+  }
+  /* sans dépôt ni page de changelog : derniers tags publiés sur Docker Hub (dates seulement, sans notes) */
+  _dkTags(x) {
+    const D = window.__majDock, r = D.repo(this._hass, x.id), im = D._img[r.key], e = this._esc.bind(this);
+    if (r.repo || r.url || !im || !im.res || !(im.res.tags || []).length) return '';
+    const fmt = a => { const d = new Date(a); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+    return '<div style="font-size:11px;color:var(--secondary-text-color);margin-top:6px"><div style="font-weight:800">Derniers tags sur Docker Hub (sans notes de version)</div>'
+      + im.res.tags.slice(0, 6).map(z => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="overflow-wrap:anywhere;color:var(--primary-text-color)">' + e(z.name) + '</span><span style="flex:none">' + e(fmt(z.at)) + '</span></div>').join('') + '</div>';
   }
   /* source du changelog : petit lien discret, formulaire en ligne (dépôt GitHub ou adresse), suggestion d'une IA vérifiée sur GitHub */
   _dkPick(x) {
@@ -3391,12 +3418,12 @@ class MajHistoCard extends HTMLElement {
         + '<span data-act="dkok" data-k="' + k + '" style="' + lk + ';font-weight:700">Enregistrer</span><span data-act="dkno" data-k="' + k + '" style="' + lk + '">Annuler</span>'
         + (r.src === 'man' ? '<span data-act="dkrm" data-k="' + k + '" style="' + lk + '">Retirer mon choix</span>' : '') + '</div>' + aib + ai + '</div>';
     }
-    const how = { man: 'choisi par toi', fix: 'correction connue', auto: 'déduit du nom de l’image' }[r.src];
+    const how = { man: 'choisi par toi', fix: 'correction connue', auto: 'déduit du nom de l’image', img: r.how === 'label' ? 'lu dans l’image' : 'trouvé dans la description Docker Hub' }[r.src];
     const cur = r.repo ? 'Dépôt : <b>' + e(r.repo) + '</b> (' + how + ') · ' : (r.url ? 'Changelog hors GitHub : ' + A(r.url, r.url.replace(/^https:[/][/]/, '')) + ' (' + how + ') · ' : (r.page ? A(r.page, 'Page de l’image') + ' · ' : ''));
     return '<div style="' + sm + '">' + cur + '<span data-act="dkpick" data-k="' + k + '" style="' + lk + '">' + (r.repo || r.url ? 'Changer' : 'Choisir le dépôt') + '</span>' + aib + ai + '</div>';
   }
   _dkNotes(n) {
-    const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>' + this._dkPick(x), e = this._esc.bind(this);
+    const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>' + this._dkTags(x) + this._dkPick(x), e = this._esc.bind(this);
     if (x.ha) return '<div style="font-size:11px;color:var(--secondary-text-color)">Le changelog est celui de l’élément dans Home Assistant.</div>';
     if (this._c.show_upstream === false) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog du projet désactivée dans les options de la carte.</div>';
     const src = window.__majDock.repo(this._hass, x.id);

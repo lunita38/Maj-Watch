@@ -15,6 +15,7 @@ from .const import DOMAIN
 from .github import is_allowed
 from .const import HISTORY_MAX, TREND_MAX, VERSION
 from .restart import overview
+from .imageinfo import info as image_info
 from .webfeed import fetch as web_fetch
 from .store import KEYS, build_export, import_data
 
@@ -37,6 +38,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_import)
     websocket_api.async_register_command(hass, ws_restart)
     websocket_api.async_register_command(hass, ws_web_changelog)
+    websocket_api.async_register_command(hass, ws_image_info)
 
 
 @websocket_api.require_admin
@@ -229,5 +231,18 @@ async def ws_web_changelog(hass: HomeAssistant, connection: websocket_api.Active
 
     try:
         connection.send_result(msg["id"], await web_fetch(async_get_clientsession(hass), msg["url"]))
+    except (ValueError, OSError, asyncio.TimeoutError) as err:
+        connection.send_error(msg["id"], "fetch_failed", str(err) or err.__class__.__name__)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): "maj_watch/image_info", vol.Required("image"): vol.All(str, vol.Length(max=300))})
+@websocket_api.async_response
+async def ws_image_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Dépôt du projet et derniers tags d'une image Docker (Docker Hub ou ghcr.io)."""
+    from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+    try:
+        connection.send_result(msg["id"], await image_info(async_get_clientsession(hass), msg["image"]))
     except (ValueError, OSError, asyncio.TimeoutError) as err:
         connection.send_error(msg["id"], "fetch_failed", str(err) or err.__class__.__name__)

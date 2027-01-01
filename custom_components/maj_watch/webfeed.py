@@ -124,9 +124,11 @@ async def fetch(session: Any, url: str) -> dict[str, Any]:
                 continue
             if r.status != 200:
                 raise ValueError(f"réponse {r.status}")
-            body = await r.content.read(MAX_BYTES + 1)
-            if len(body) > MAX_BYTES:
-                raise ValueError("page trop volumineuse")
+            body = b""
+            async for chunk in r.content.iter_chunked(65536):
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise ValueError("page trop volumineuse")
             ctype = r.headers.get("Content-Type", "").lower()
         break
     else:
