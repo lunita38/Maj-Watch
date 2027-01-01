@@ -1,9 +1,17 @@
 # Journal des versions
 
-## À venir
+## 1.13.0
 
 ### Ajouté
+- **Historique, conteneurs : choisir soi-même la source du changelog.** Sous le changelog d'un conteneur, une ligne discrète indique le dépôt utilisé (« déduit du nom de l'image », « correction connue » ou « choisi par toi ») avec un lien « Changer » (ou « Choisir le dépôt GitHub » quand il n'y en a pas). Le choix est enregistré côté serveur (clé `majlinks`, entrée `dk:<image>`) : il vaut pour tous les appareils et pour tous les conteneurs de la même image.
+- **Lecture hors GitHub** : on peut saisir l'adresse du changelog d'un projet qui n'est pas sur GitHub (flux Atom/RSS, fichier Markdown brut ou page Web). Home Assistant la lit (nouvelle commande serveur `maj_watch/web_changelog`, car le navigateur n'en a pas le droit) et la carte affiche les versions plus récentes que la tienne. Les adresses GitLab et Codeberg de releases sont converties en flux. Garde-fous : https seulement, adresses du réseau privé refusées (redirections comprises), 1 Mo et 12 s maximum, aucun identifiant envoyé, cache de 3 h. Quand rien n'est connu, un lien « Page de l'image » (Docker Hub ou registre) est proposé.
+- **Dépôt trouvé tout seul** : à l'ouverture d'une ligne, Home Assistant lit l'étiquette publique de l'image (`org.opencontainers.image.source`, Docker Hub et ghcr.io) puis la description Docker Hub (nouvelle commande serveur `maj_watch/image_info`, jeton anonyme du registre, cache 6 h). Le dépôt trouvé n'est gardé que s'il existe sur GitHub et publie des releases ; la ligne dit d'où il vient (« lu dans l'image » ou « trouvé dans la description Docker Hub »). Les dépôts d'empaquetage des images officielles (docker-library) sont ignorés.
+- **Derniers tags Docker Hub** quand aucun dépôt ni changelog n'est connu : nom et date des 6 derniers tags (sans notes de version).
+- **Suggestion d'une IA** (entités `ai_task`, un bouton par IA, comme pour la traduction) : elle propose le dépôt ou la page d'une image. Un dépôt proposé est **vérifié sur GitHub** (il doit exister et avoir des releases) avant d'être proposé ; rien n'est enregistré sans ton appui sur « Utiliser ». Seul le nom de l'image est envoyé à l'IA.
 - **Historique : alerte « Ne repart pas correctement »**. Au bout de 15 min (option `after_minutes`, de 0 à 240, 0 = désactivé), la carte vérifie la dernière installation de chaque élément : un conteneur Dockhand qui redémarre en boucle, reste créé sans démarrer, est en pause ou dont le contrôle de santé échoue (unhealthy), ou une application de Home Assistant arrêtée (capteur « en cours d'exécution » éteint, à défaut capteur de mémoire indisponible). L'alerte apparaît en rouge dans les points d'attention de la ligne et dans le filtre « Suspectes ». Elle disparaît d'elle-même quand l'élément repart. Les installations plus anciennes d'un même élément ne sont pas jugées. Pas de notification Home Assistant : choix de Luna (carte Historique seulement).
+
+### Corrigé
+- **Corrections intégrées** pour des images dont le dépôt ne se devinait pas : AdGuard Home, Portainer, Gitea, Beszel (agent), diyHue, Dockhand, Nginx Proxy Manager, Vaultwarden, Grafana.
 
 ## 1.12.1
 

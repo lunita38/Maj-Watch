@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.12.1
+## Dernière version : 1.13.0
 
-- **Historique** : l'heure (`dock_time`) et le créneau (`dock_minutes`) des mises à jour automatiques sont réglables. Utile quand un outil comme Dockwatch installe à heure fixe et que Dockhand ne fait que détecter.
+- **Historique, conteneurs** : tu peux choisir toi-même le dépôt GitHub (ou l'adresse du changelog, lue par Home Assistant) d'une image, et demander à une IA de le chercher (vérifié sur GitHub avant d'être proposé). Des corrections intégrées couvrent AdGuard Home, Portainer, Gitea, etc.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -91,6 +91,16 @@ Une image `latest` remplacée sans changer de numéro apparaît comme « nouvell
 **Conteneur arrêté** : si un conteneur ne tourne plus, sa dernière mise à jour porte « Arrêté depuis », en rouge s'il s'est arrêté tout seul en erreur, en gris si l'arrêt était demandé ou normal. Un conteneur arrêté sans mise à jour sur la période n'apparaît pas.
 
 **Applications de Home Assistant** : Dockhand voit aussi leurs conteneurs, ainsi que ceux du Core et du Superviseur, alors que c'est Home Assistant qui les met à jour. Il n'y a donc qu'une ligne, celle de l'application, avec la mention « Aussi vue par Dockhand ». Le rapprochement se fait par le nom du conteneur, à 48 h d'écart au plus si la version est la même, 2 h sinon. Les autres conteneurs de Home Assistant (DNS, audio…) gardent leur ligne, car rien d'autre ne les signale.
+
+### Source du changelog d'un conteneur
+
+Le dépôt est cherché dans cet ordre : ton choix, la petite table de corrections intégrée, puis ce que Home Assistant lit dans l'image (étiquette `org.opencontainers.image.source` et description Docker Hub, via `maj_watch/image_info`, Docker Hub et ghcr.io seulement, sans identifiant, cache 6 h ; le dépôt doit exister sur GitHub avec des releases), enfin le nom de l'image (`ghcr.io/x/y`, `x/y`, `lscr.io/linuxserver/y`). Sans dépôt, la ligne affiche les derniers tags Docker Hub avec leur date. Quand ce n'est pas le bon, ou qu'il n'y en a pas, la ligne sous le changelog permet de :
+
+- **saisir** le dépôt (`owner/nom` ou son adresse GitHub) ou, pour un projet hors GitHub, l'adresse de son changelog (flux Atom/RSS, fichier Markdown ou page Web), que Home Assistant lit pour la carte (commande `maj_watch/web_changelog` : https seulement, réseau privé refusé, 1 Mo et 12 s maximum, cache de 3 h) ;
+- **demander à une IA** (un bouton par entité `ai_task`) : seul le nom de l'image part chez elle, le dépôt proposé est vérifié sur GitHub, et rien n'est gardé sans « Utiliser » ;
+- **retirer** ton choix pour revenir à la déduction automatique.
+
+Le choix est enregistré côté serveur (`majlinks`, entrée `dk:<image>`) : même résultat sur tous tes appareils et pour tous les conteneurs de la même image.
 
 ## Historique long, tendances et quota
 

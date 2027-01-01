@@ -2825,6 +2825,58 @@ window.__majDock = {
     return D._ix.m[dv + '|' + key] || '';
   },
   image: (h, id) => { const s = h.states[window.__majDock.sib(h, id, 'state')]; return String((s && s.attributes && s.attributes.image) || ''); },
+  /* clé d'une image : sans étiquette ni empreinte, en minuscules (lscr.io/linuxserver/radarr:latest → lscr.io/linuxserver/radarr) */
+  imgKey: img => String(img || '').replace(/@.*$/, '').replace(/:[^/:]*$/, '').toLowerCase(),
+  /* images dont le dépôt GitHub ne se devine pas à partir du nom */
+  FIX: {
+    'adguard/adguardhome': 'AdguardTeam/AdGuardHome', 'adguardteam/adguardhome': 'AdguardTeam/AdGuardHome',
+    'portainer/portainer-ce': 'portainer/portainer', 'docker.gitea.com/gitea': 'go-gitea/gitea', 'gitea/gitea': 'go-gitea/gitea',
+    'henrygd/beszel-agent': 'henrygd/beszel', 'diyhue/core': 'diyhue/diyHue', 'fnsys/dockhand': 'Finsys/dockhand',
+    'jc21/nginx-proxy-manager': 'NginxProxyManager/nginx-proxy-manager', 'vaultwarden/server': 'dani-garcia/vaultwarden',
+    'grafana/grafana-oss': 'grafana/grafana'
+  },
+  /* source du changelog d'une image, par ordre : choix à la main (majlinks, clé dk:<image> : owner/nom ou adresse https), correction connue, déduction du nom.
+     { repo, url (projet hors GitHub), src : 'man' | 'fix' | 'auto' | '', key, page : page publique de l'image } */
+  repo: (h, id) => {
+    const D = window.__majDock, img = D.image(h, id), k = D.imgKey(img), man = String(((window.__majLinks && window.__majLinks.s) || {})['dk:' + k] || ''), pg = D.links(img).page;
+    if (/^https:[/][/]/i.test(man)) return { repo: '', url: man, src: 'man', key: k, page: pg };
+    if (man) return { repo: man, url: '', src: 'man', key: k, page: pg };
+    if (D.FIX[k]) return { repo: D.FIX[k], url: '', src: 'fix', key: k, page: pg };
+    const im = (D._img || {})[k];
+    if (im && im.ok) return { repo: im.repo, url: '', src: 'img', how: im.how, key: k, page: pg };
+    const r = D.links(img).repo;
+    return { repo: r, url: '', src: r ? 'auto' : '', key: k, page: pg };
+  },
+  _img: {},
+  /* dépôt et derniers tags d'une image, lus par Home Assistant (étiquette OCI, description Docker Hub) ; le dépôt trouvé est vérifié sur GitHub */
+  imgLoad: (hh, id, done) => {
+    const D = window.__majDock, r0 = D.repo(hh, id), k = r0.key, img = D.image(hh, id);
+    if (!img || D._img[k] || r0.src === 'man' || r0.src === 'fix') return;
+    D._img[k] = { loading: true };
+    hh.callWS({ type: 'maj_watch/image_info', image: img }).then(async res => {
+      const o = { res: res, ok: false, repo: '', how: res.how };
+      if (res.repo) { const c = await D.aiCheck(res.repo).catch(() => ({ ok: false })); if (c.ok) { o.ok = true; o.repo = res.repo; } }
+      D._img[k] = o; done(o);
+    }).catch(() => { D._img[k] = { err: true }; done(null); });
+  },
+  /* suggestion d'une entité AI Task : dépôt GitHub (vérifié ensuite sur GitHub) ou page de changelog */
+  aiAsk: (hh, ai, image) => {
+    const prompt = 'Docker image: ' + image + '\nWhich public GitHub repository holds the source code and the release notes (changelog) of this image? Answer with ONLY a JSON object, no Markdown, no comment: {"repo":"owner/name" or null,"url":"https://... page of the changelog if the project is not on GitHub, else null"}. If you are not sure, answer null. Never invent a repository.';
+    return hh.callWS({ type: 'call_service', domain: 'ai_task', service: 'generate_data', service_data: { entity_id: ai, task_name: 'Dépôt du changelog', instructions: prompt }, return_response: true })
+      .then(r => {
+        const d = r && r.response && r.response.data, m = typeof d === 'string' ? /[{][\s\S]*[}]/.exec(d) : null;
+        if (!m) throw new Error('réponse illisible');
+        const j = JSON.parse(m[0]), repo = typeof j.repo === 'string' ? j.repo.trim() : '', url = typeof j.url === 'string' ? j.url.trim() : '';
+        return { repo: /^[\w.-]+[/][\w.-]+$/.test(repo) ? repo : '', url: /^https:[/][/][^\s]+$/.test(url) ? url : '' };
+      });
+  },
+  /* un dépôt proposé existe-t-il vraiment et publie-t-il des releases ? */
+  aiCheck: async repo => {
+    const r = await window.__majGH.fetch('https://api.github.com/repos/' + repo + '/releases?per_page=5');
+    if (!r.ok) return { ok: false, why: r.status === 404 ? 'n’existe pas sur GitHub' : 'GitHub ' + r.status };
+    const l = (await r.json()) || [];
+    return l.length ? { ok: true, last: String(l[0].tag_name || ''), n: l.length } : { ok: false, why: 'n’a aucune release publiée' };
+  },
   /* { repo : dépôt GitHub probable, page : page publique de l'image } */
   links: img => {
     const p = String(img || '').replace(/@.*$/, '').replace(/:[^/:]*$/, '').split('/').filter(x => x), out = { repo: '', page: '' };
@@ -3266,17 +3318,85 @@ class MajHistoCard extends HTMLElement {
     const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
     return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up);
   }
+  /* choix de la source d'un changelog d'image : enregistré côté serveur (majlinks, clé dk:<image>), donc sur tous les appareils */
+  _dkAct(a, k, aiId) {
+    const n = this._notes[k], x = n && n.dk, el = this._root.querySelector('[data-notes="' + k + '"]');
+    if (!x) return;
+    this._dkAi = this._dkAi || {};
+    const back = () => { if (el) el.innerHTML = this._notesHtml(n); };
+    const key = window.__majDock.repo(this._hass, x.id).key;
+    const done = msg => {
+      this._dkEdit = null; this._dkVal = null; this._dkX = {}; delete this._dkAi[x.id];
+      Object.keys(this._notes).forEach(q => { if (this._notes[q].dk) this._notes[q].up = null; });
+      back(); this._dkResolve(x); window.__majToast(msg);
+    };
+    if (a === 'dkpick') { this._dkEdit = x.id; this._dkVal = null; back(); const i = el && el.querySelector('[data-dkin]'); if (i) i.focus(); return; }
+    if (a === 'dkno') { this._dkEdit = null; this._dkVal = null; back(); return; }
+    if (a === 'dkign') { delete this._dkAi[x.id]; back(); return; }
+    if (a === 'dkai') {
+      const nm = (window.__majAiList().filter(z => z.id === aiId)[0] || { name: aiId }).name, D = window.__majDock, img = D.image(this._hass, x.id) || D.info(this._hass, x.id).name;
+      this._dkAi[x.id] = { loading: true, name: nm }; back();
+      D.aiAsk(this._hass, aiId, img).then(async q => { if (q.repo) q.chk = await D.aiCheck(q.repo).catch(er => ({ ok: false, why: window.__majErr(er) })); this._dkAi[x.id] = { res: q, name: nm }; back(); })
+        .catch(er => { this._dkAi[x.id] = { err: window.__majErr(er), name: nm }; back(); });
+      return;
+    }
+    if (a === 'dkuse') {
+      const q = (this._dkAi[x.id] || {}).res, v = q && (q.repo && q.chk && q.chk.ok ? q.repo : q.url);
+      if (!v) return;
+      window.__majLinks.patch({ ['dk:' + key]: v }, []); done('Enregistré : ' + v); return;
+    }
+    if (a === 'dkrm') { window.__majLinks.patch({}, ['dk:' + key]); done('Choix retiré : la source est de nouveau déduite.'); return; }
+    const i = el && el.querySelector('[data-dkin]'), raw = i ? String(i.value).trim() : '';
+    const gh = /^(?:https?:[/][/])?(?:www[.])?github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/#?].*)?$/i.exec(raw) || /^([\w.-]+[/][\w.-]+)$/.exec(raw);
+    const v = gh ? gh[1] : (/^https:[/][/][^\s]+$/i.test(raw) ? raw : '');
+    if (!v) { window.__majToast('Écris owner/nom, ou une adresse qui commence par https://'); return; }
+    window.__majLinks.patch({ ['dk:' + key]: v }, []);
+    done('Enregistré : ' + v);
+  }
+  /* changelog hors GitHub : lu par Home Assistant (flux Atom/RSS, Markdown ou page Web), le navigateur n'en a pas le droit */
+  _dkWebLoad(ev, url) {
+    const W = (this._dkW = this._dkW || {}), c = W[url];
+    if (c && (c.loading || Date.now() - c.t < 300000)) return;
+    W[url] = { loading: true, t: Date.now() };
+    const show = () => { const n = this._notes[ev.k], el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (n && el) el.innerHTML = this._notesHtml(n); };
+    this._hass.callWS({ type: 'maj_watch/web_changelog', url: url })
+      .then(r => { W[url] = { res: r, t: Date.now() }; show(); })
+      .catch(er => { W[url] = { err: window.__majErr(er), t: Date.now() }; show(); });
+  }
+  _dkWebHtml(x, src) {
+    const e = this._esc.bind(this), sm = 'font-size:11px;color:var(--secondary-text-color)', c = (this._dkW || {})[src.url] || { loading: true };
+    const host = e(src.url.replace(/^https:[/][/]/, '').split('/')[0]);
+    const lnk = '<a href="' + e(src.url) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">' + host + '</a>';
+    if (c.loading) return '<div style="' + sm + '">Lecture du changelog sur ' + host + '…</div>';
+    if (c.err) return '<div style="' + sm + '">Lecture impossible sur ' + lnk + ' : ' + e(c.err) + '.</div>';
+    const r = c.res || {}, from = x.from;
+    let body = '';
+    if (r.kind === 'feed') {
+      const all = r.entries || [], rel = all.filter(z => window.__majVn(z.title) && from && window.__majVc(z.title, from) > 0), use = (rel.length ? rel : all).slice(0, rel.length ? 8 : 3);
+      body = use.map(z => '<div style="margin-top:6px"><div style="font-size:11.5px;font-weight:800">' + e(z.title) + (z.updated ? ' <span style="font-weight:400;' + sm + '">· ' + e(String(z.updated).slice(0, 16).replace('T', ' ')) + '</span>' : '') + '</div>' + (z.body ? window.__majMd(z.body) : '') + '</div>').join('');
+    } else {
+      const sl = from ? window.__majSlice(r.text || '', from, x.to) : { text: r.text || '' };
+      body = window.__majMd(sl.text || r.text || '');
+    }
+    return '<div style="' + sm + ';margin-bottom:4px">Source : ' + lnk + ' (page ou flux lu par Home Assistant)</div>' + (body || '<div style="' + sm + '">Rien de lisible sur cette page.</div>');
+  }
   _dkRef(x) {
-    const l = window.__majDock.links(window.__majDock.image(this._hass, x.id)), r = (this._dkX || {})[x.id] || {}, repo = l.repo || r.repo, v = /^[vV]?\d+[.]\d+/.test(String(x.to)) ? String(x.to) : r.v;
+    const l = window.__majDock.repo(this._hass, x.id), r = (this._dkX || {})[x.id] || {}, repo = l.repo || r.repo, v = /^[vV]?\d+[.]\d+/.test(String(x.to)) ? String(x.to) : r.v;
     return !x.ha && repo && window.__majVn(v) ? { repo: repo, v: v, tag: '', url: 'https://github.com/' + repo + '/releases' } : null;
   }
   /* repli : dépôt = lien GitHub des notes de Dockhand ; version cible = dernière release quand Dockhand ne donne qu'une empreinte */
   async _dkResolve(ev) {
     this._dkX = this._dkX || {};
+    { const sw = window.__majDock.repo(this._hass, ev.id); if (sw.url && !ev.ha) { this._dkWebLoad(ev, sw.url); return; } }
+    if (!ev.ha) window.__majDock.imgLoad(this._hass, ev.id, o => {
+      if (!o || !o.ok) { const n0 = this._notes[ev.k], e0 = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (n0 && e0) e0.innerHTML = this._notesHtml(n0); return; }
+      this._dkX = {}; Object.keys(this._notes).forEach(q => { if (this._notes[q].dk) this._notes[q].up = null; });
+      this._dkResolve(ev);
+    });
     if (this._dkX[ev.id] || ev.ha || this._c.show_upstream === false) return;
     const x = (this._dkX[ev.id] = {});
     try {
-      let repo = window.__majDock.links(window.__majDock.image(this._hass, ev.id)).repo;
+      let repo = window.__majDock.repo(this._hass, ev.id).repo;
       if (!repo) {
         const r = await this._hass.callWS({ type: 'update/release_notes', entity_id: ev.id });
         const txt = typeof r === 'string' ? r : (r && (r.release_notes || r.notes) ? String(r.release_notes || r.notes) : '');
@@ -3293,16 +3413,54 @@ class MajHistoCard extends HTMLElement {
     const n = this._notes[ev.k], el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]');
     if (n && el) { n.up = null; el.innerHTML = this._notesHtml(n); this._loadUp(ev); }
   }
+  /* sans dépôt ni page de changelog : derniers tags publiés sur Docker Hub (dates seulement, sans notes) */
+  _dkTags(x) {
+    const D = window.__majDock, r = D.repo(this._hass, x.id), im = D._img[r.key], e = this._esc.bind(this);
+    if (r.repo || r.url || !im || !im.res || !(im.res.tags || []).length) return '';
+    const fmt = a => { const d = new Date(a); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+    return '<div style="font-size:11px;color:var(--secondary-text-color);margin-top:6px"><div style="font-weight:800">Derniers tags sur Docker Hub (sans notes de version)</div>'
+      + im.res.tags.slice(0, 6).map(z => '<div style="display:flex;justify-content:space-between;gap:8px"><span style="overflow-wrap:anywhere;color:var(--primary-text-color)">' + e(z.name) + '</span><span style="flex:none">' + e(fmt(z.at)) + '</span></div>').join('') + '</div>';
+  }
+  /* source du changelog : petit lien discret, formulaire en ligne (dépôt GitHub ou adresse), suggestion d'une IA vérifiée sur GitHub */
+  _dkPick(x) {
+    const e = this._esc.bind(this), D = window.__majDock, r = D.repo(this._hass, x.id), k = e(x.k), ais = window.__majAiList();
+    const sm = 'font-size:11px;color:var(--secondary-text-color);margin-top:6px', lk = 'cursor:pointer;color:var(--primary-color);text-decoration:underline;touch-action:manipulation';
+    const A = (h, t) => '<a href="' + e(h) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline;overflow-wrap:anywhere">' + e(t) + '</a>';
+    const S = (this._dkAi || {})[x.id] || {};
+    let ai = '';
+    if (S.loading) ai = '<div style="margin-top:6px">' + e(S.name) + ' cherche le projet de cette image…</div>';
+    else if (S.err) ai = '<div style="margin-top:6px">IA : ' + e(S.err) + '</div>';
+    else if (S.res) {
+      const q = S.res;
+      ai = '<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:color-mix(in srgb, hsl(205, 85%, 55%) 12%, transparent)">'
+        + (q.repo ? (q.chk.ok ? '<b>' + e(S.name) + ' propose : ' + e(q.repo) + '</b><br>Vérifié sur GitHub : ' + q.chk.n + ' release(s), dernière ' + e(q.chk.last) + '.' : e(S.name) + ' propose ' + e(q.repo) + ', mais ce dépôt ' + e(q.chk.why) + '. Non retenu.')
+          : (q.url ? '<b>' + e(S.name) + ' propose une page hors GitHub :</b><br>' + A(q.url, q.url) + '<br>Non vérifiable d’ici : ouvre-la avant de la garder.' : e(S.name) + ' n’a rien trouvé de sûr.'))
+        + ((q.repo && q.chk.ok) || (!q.repo && q.url) ? '<div style="margin-top:5px;display:flex;gap:10px"><span data-act="dkuse" data-k="' + k + '" style="' + lk + ';font-weight:700">Utiliser</span><span data-act="dkign" data-k="' + k + '" style="' + lk + '">Ignorer</span></div>' : '<div style="margin-top:5px"><span data-act="dkign" data-k="' + k + '" style="' + lk + '">Fermer</span></div>') + '</div>';
+    }
+    const aib = ais.length && !S.loading ? '<div style="margin-top:6px">Demander à l’IA : ' + ais.map(z => '<span data-act="dkai" data-k="' + k + '" data-ai="' + e(z.id) + '" style="' + lk + ';margin-right:8px">' + e(z.name) + '</span>').join('') + '</div>' : '';
+    if (this._dkEdit === x.id) {
+      const v = this._dkVal != null ? this._dkVal : (r.repo || r.url);
+      return '<div style="' + sm + '"><div style="margin-bottom:4px">Dépôt GitHub du projet (<b>owner/nom</b>) ou, s’il n’est pas sur GitHub, l’adresse de sa page de changelog :</div><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">'
+        + '<input data-dkin="' + k + '" value="' + e(v) + '" placeholder="owner/nom" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1 1 150px;min-width:0;box-sizing:border-box;padding:6px 8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font-size:13px">'
+        + '<span data-act="dkok" data-k="' + k + '" style="' + lk + ';font-weight:700">Enregistrer</span><span data-act="dkno" data-k="' + k + '" style="' + lk + '">Annuler</span>'
+        + (r.src === 'man' ? '<span data-act="dkrm" data-k="' + k + '" style="' + lk + '">Retirer mon choix</span>' : '') + '</div>' + aib + ai + '</div>';
+    }
+    const how = { man: 'choisi par toi', fix: 'correction connue', auto: 'déduit du nom de l’image', img: r.how === 'label' ? 'lu dans l’image' : 'trouvé dans la description Docker Hub' }[r.src];
+    const cur = r.repo ? 'Dépôt : <b>' + e(r.repo) + '</b> (' + how + ') · ' : (r.url ? 'Changelog hors GitHub : ' + A(r.url, r.url.replace(/^https:[/][/]/, '')) + ' (' + how + ') · ' : (r.page ? A(r.page, 'Page de l’image') + ' · ' : ''));
+    return '<div style="' + sm + '">' + cur + '<span data-act="dkpick" data-k="' + k + '" style="' + lk + '">' + (r.repo || r.url ? 'Changer' : 'Choisir le dépôt') + '</span>' + aib + ai + '</div>';
+  }
   _dkNotes(n) {
-    const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>', e = this._esc.bind(this);
-    if (x.ha) return t('Le changelog est celui de l’élément dans Home Assistant.');
-    if (this._c.show_upstream === false) return t('Lecture du changelog du projet désactivée dans les options de la carte.');
+    const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>' + this._dkTags(x) + this._dkPick(x), e = this._esc.bind(this);
+    if (x.ha) return '<div style="font-size:11px;color:var(--secondary-text-color)">Le changelog est celui de l’élément dans Home Assistant.</div>';
+    if (this._c.show_upstream === false) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog du projet désactivée dans les options de la carte.</div>';
+    const src = window.__majDock.repo(this._hass, x.id);
+    if (src.url) return this._dkWebHtml(x, src) + this._dkPick(x);
     if (!/^[vV]?\d+[.]\d+/.test(String(x.to)) && !this._dkRef(x)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.');
     if (!u && !this._dkRef(x)) return t('Projet d’origine inconnu pour cette image.');
     if (u && /GitHub 404/.test(u.err || '')) return t('Projet d’origine non retrouvé sur GitHub.');
     const key = this._trK(n), has = !!window.__majUpText(u), trT = has && window.__majTrText(key);
     const bar = has && this._c.show_translate !== false ? window.__majTrBar(key, (act, ex) => 'data-act="' + act + '" data-k="' + e(n.k) + '" ' + (ex || '')) : '';
-    return bar + (trT ? window.__majMd(trT) : window.__majUpHtml(u || { loading: true, repo: this._dkRef(x).repo }));
+    return bar + (trT ? window.__majMd(trT) : window.__majUpHtml(u || { loading: true, repo: this._dkRef(x).repo })) + this._dkPick(x);
   }
   _trK(n) { return 'h:' + n.k + (window.__majUpText(n.up) ? ':up' : ''); }
   /* notes du projet d'origine, lues seulement quand la ligne est ouverte */
@@ -3373,6 +3531,7 @@ class MajHistoCard extends HTMLElement {
     if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
     if (a === 'tdone') { window.__majTasks.done(k); return; }
     if (a === 'open') { window.open(t.getAttribute('data-url'), '_blank', 'noopener'); return; }
+    if (/^dk(pick|no|ok|rm|ai|use|ign)$/.test(a)) { this._dkAct(a, k, t.getAttribute('data-ai')); return; }
     if (a === 'eltx') { this._el = null; this._render(); return; }
     if (a === 'more') { this._lim = (this._lim || 150) + 150; this._render(); return; }
     if (a === 'qx') { this._q = ''; const i = this._root.querySelector('[data-q]'); if (i) { i.value = ''; i.focus(); } this._render(); return; }
@@ -3401,6 +3560,7 @@ class MajHistoCard extends HTMLElement {
   }
   /* recherche par nom : le champ n'est jamais redessiné, le clavier du téléphone reste ouvert */
   _typed(ev) {
+    if (ev.target.matches && ev.target.matches('[data-dkin]')) { this._dkVal = ev.target.value; return; }
     if (!ev.target.matches || !ev.target.matches('[data-q]')) return;
     this._q = ev.target.value; this._el = null;
     clearTimeout(this._qT); this._qT = setTimeout(() => this._render(), 180);
