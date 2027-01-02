@@ -871,6 +871,14 @@ window.__majUpM = {
     U.edit = null; window.__majToast('Dépôt d’origine enregistré : ' + m[1]); done(true);
   }
 };
+/* Bandeau « changelog non trouvé » : ni détecté, ni désigné, à chercher à la main (apps et conteneurs) */
+window.__majNoLog = (why, links) => {
+  const E = window.__majE;
+  return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:0 0 6px;padding:6px 9px;border-radius:10px;font-size:11px;line-height:1.4;color:var(--primary-text-color);background:color-mix(in srgb, hsl(38, 95%, 50%) 16%, transparent);border:1px solid color-mix(in srgb, hsl(38, 95%, 50%) 40%, transparent)">'
+    + '<ha-icon icon="mdi:magnify" style="--mdc-icon-size:15px;flex:none;color:hsl(38, 90%, 42%)"></ha-icon>'
+    + '<span style="flex:1;min-width:160px"><b>Changelog non trouvé</b> : ' + E(why) + '. À chercher à la main, ou à désigner avec « Choisir le dépôt » plus bas.</span>'
+    + (links || []).filter(l => l && /^https:[/][/]/.test(l.u || '')).map(l => '<a href="' + E(l.u) + '" target="_blank" rel="noopener noreferrer" style="color:var(--primary-color);font-weight:700;text-decoration:underline">' + E(l.t) + '</a>').join('') + '</div>';
+};
 const mAtt = (mode, act, key, extra) => (mode === 'maj' ? 'data-maj="' + act + '" data-mid="' : 'data-act="' + act + '" data-k="') + window.__majE(key) + '"' + (extra || '');
 const mIc = (i, s) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-size:' + s + 'px;width:' + s + 'px;height:' + s + 'px"></ha-icon>';
 
@@ -1689,6 +1697,9 @@ const build = (variables, hass) => {
     if (e.err) return `<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible.</div>`;
     const ls = clean(e.showAll && e.full != null ? e.full : e.text);
     const cutB = e.sl && e.sl.cut ? `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:10.5px;color:var(--secondary-text-color)"><span style="flex:1;min-width:0">${e.showAll ? 'Changelog complet (' + e.sl.total + ' versions)' : e.sl.n + ' version' + (e.sl.n > 1 ? 's' : '') + ' sur ' + e.sl.total + ' : de la ' + esc(e.sl.from) + ' à la ' + esc(e.sl.to)}</span><span data-maj="nall" data-mid="${esc(e.key)}" style="flex:none;cursor:pointer;touch-action:manipulation;padding:2px 8px;border-radius:10px;font-size:10.5px;font-weight:800;color:${mixC(BLU)};background:color-mix(in srgb, ${BLU} 14%, transparent)">${e.showAll ? 'Seulement cette mise à jour' : 'Tout le changelog'}</span></div>` : '';
+    const st0 = hass.states[e.id], isApp = !!st0 && v.show_upstream !== false && window.__majGrp(hass, st0) === 'app', ru = st0 && st0.attributes && st0.attributes.release_url;
+    const noLog = isApp && ls.length <= 3 && !window.__majUpText(e.up) && !(e.up && e.up.loading)
+      ? window.__majNoLog(ls.length ? 'les notes de l’app tiennent en ' + ls.length + ' ligne' + (ls.length > 1 ? 's' : '') + ' et aucun projet d’origine n’est détecté' : 'l’app ne fournit aucune note et aucun projet d’origine n’est détecté', [{ t: 'Page de la version', u: ru }]) : '';
     const ais = window.__majAiList(), tr = e.tr || {};
     const trBtn = (act, t, ex) => `<span data-maj="${act}" data-mid="${esc(e.key)}" ${ex || ''} style="cursor:pointer;touch-action:manipulation;user-select:none;padding:2px 9px;border-radius:10px;font-size:10.5px;font-weight:800;color:${mixC(BLU)};background:color-mix(in srgb, ${BLU} 14%, transparent)">${esc(t)}</span>`;
     let trRow = '';
@@ -1698,7 +1709,7 @@ const build = (variables, hass) => {
       else if (ais.length) trRow = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px"><span style="font-size:10.5px;color:var(--secondary-text-color)">Traduire avec</span>${ais.map(x => trBtn('tr', x.name, 'data-ai="' + esc(x.id) + '"')).join('')}${tr.text ? trBtn('trsw', 'Voir la dernière traduction') : ''}${tr.err ? `<span style="flex:1 0 100%;font-size:10.5px;color:var(--error-color)">Traduction impossible : ${esc(tr.err)}</span>` : ''}</div>`;
     }
     if (e.showTr && tr.text) return cutB + trRow + window.__majMd(tr.text);
-    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`) + (v.show_upstream !== false ? window.__majUpHtml(e.up) + window.__majUpM.html(e.id, 'maj', e.key, e.up, !!hass.states[e.id] && window.__majGrp(hass, hass.states[e.id]) === 'app') : '');
+    return noLog + cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`) + (v.show_upstream !== false ? window.__majUpHtml(e.up) + window.__majUpM.html(e.id, 'maj', e.key, e.up, !!hass.states[e.id] && window.__majGrp(hass, hass.states[e.id]) === 'app') : '');
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -3376,14 +3387,17 @@ class MajHistoCard extends HTMLElement {
     if (!n || n.loading) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog…</div>';
     if (n.dk) return this._dkNotes(n);
     if (n.none) return '<div style="font-size:11px;color:var(--secondary-text-color)">Changelog indisponible pour cette version.</div>';
-    const ls = this._clean(n.text);
-    if (!ls.length) return '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>';
+    const ls = this._clean(n.text), st0 = n.id && this._hass.states[n.id], isApp = !!st0 && this._c.show_upstream !== false && window.__majGrp(this._hass, st0) === 'app';
+    const upTxt = window.__majUpText(n.up), ru = st0 && st0.attributes && st0.attributes.release_url;
+    const noLog = isApp && ls.length <= 3 && !upTxt && !(n.up && n.up.loading)
+      ? window.__majNoLog(ls.length ? 'les notes de l’app tiennent en ' + ls.length + ' ligne' + (ls.length > 1 ? 's' : '') + ' et aucun projet d’origine n’est détecté' : 'l’app ne fournit aucune note et aucun projet d’origine n’est détecté', [{ t: 'Page de la version', u: ru }]) : '';
+    if (!ls.length) return noLog + '<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.</div>' + (isApp ? window.__majUpHtml(n.up) + window.__majUpM.html(n.id, 'act', n.k, n.up, true) : '');
     const e2 = this._esc.bind(this), trKey = this._trK(n), trT = window.__majTrText(trKey);
     const bar = n.k && this._c.show_translate !== false ? window.__majTrBar(trKey, (act, ex) => 'data-act="' + act + '" data-k="' + e2(n.k) + '" ' + (ex || '')) : '';
     if (trT) return bar + window.__majMd(trT);
     this._hw = {};
     const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
-    return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up) + (this._c.show_upstream !== false && n.id && this._hass.states[n.id] ? window.__majUpM.html(n.id, 'act', n.k, n.up, window.__majGrp(this._hass, this._hass.states[n.id]) === 'app') : '');
+    return noLog + bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up) + (this._c.show_upstream !== false && n.id && this._hass.states[n.id] ? window.__majUpM.html(n.id, 'act', n.k, n.up, window.__majGrp(this._hass, this._hass.states[n.id]) === 'app') : '');
   }
   /* choix de la source d'un changelog d'image : enregistré côté serveur (majlinks, clé dk:<image>), donc sur tous les appareils */
   async _dkAct(a, k, aiId) {
@@ -3511,23 +3525,25 @@ class MajHistoCard extends HTMLElement {
     return '<div style="' + sm + '">' + cur + '<span data-act="dkpick" data-k="' + k + '" style="' + lk + '">' + (r.repo || r.url ? 'Changer' : 'Choisir le dépôt') + '</span>' + aib + ai + '</div>';
   }
   _dkNotes(n) {
-    const x = n.dk, u = n.up, t = m => '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>' + this._dkTags(x) + this._dkPick(x), e = this._esc.bind(this);
+    const x = n.dk, u = n.up, e = this._esc.bind(this);
+    const bn = why => window.__majNoLog(why, [{ t: 'Page de l’image', u: window.__majDock.repo(this._hass, x.id).page }]);
+    const t = (m, why) => (why ? bn(why) : '') + '<div style="font-size:11px;color:var(--secondary-text-color)">' + m + '</div>' + this._dkTags(x) + this._dkPick(x);
     if (x.ha) return '<div style="font-size:11px;color:var(--secondary-text-color)">Le changelog est celui de l’élément dans Home Assistant.</div>';
     if (this._c.show_upstream === false) return '<div style="font-size:11px;color:var(--secondary-text-color)">Lecture du changelog du projet désactivée dans les options de la carte.</div>';
     const src = window.__majDock.repo(this._hass, x.id);
     if (src.url) return this._dkWebHtml(x, src) + this._dkPick(x);
-    if (!/^[vV]?\d+[.]\d+/.test(String(x.to)) && !this._dkRef(x)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.');
-    if (!u && !this._dkRef(x)) return t('Projet d’origine inconnu pour cette image.');
-    if (u && /GitHub 404/.test(u.err || '')) return t('Projet d’origine non retrouvé sur GitHub.');
+    if (!/^[vV]?\d+[.]\d+/.test(String(x.to)) && !this._dkRef(x)) return t('L’image ne donne pas de numéro de version (« ' + e(x.to) + ' ») : changelog impossible à retrouver.', 'l’image ne donne pas de numéro de version et aucun dépôt n’est désigné');
+    if (!u && !this._dkRef(x)) return t('Projet d’origine inconnu pour cette image.', 'aucun dépôt détecté pour cette image');
+    if (u && /GitHub 404/.test(u.err || '')) return t('Projet d’origine non retrouvé sur GitHub.', 'le dépôt détecté n’existe pas sur GitHub');
     const key = this._trK(n), has = !!window.__majUpText(u), trT = has && window.__majTrText(key);
     const bar = has && this._c.show_translate !== false ? window.__majTrBar(key, (act, ex) => 'data-act="' + act + '" data-k="' + e(n.k) + '" ' + (ex || '')) : '';
-    return bar + (trT ? window.__majMd(trT) : window.__majUpHtml(u || { loading: true, repo: this._dkRef(x).repo })) + this._dkPick(x);
+    return (u && !u.loading && !u.err && !has ? bn('aucune note de version trouvée dans ' + (this._dkRef(x) || {}).repo) : '') + bar + (trT ? window.__majMd(trT) : window.__majUpHtml(u || { loading: true, repo: this._dkRef(x).repo })) + this._dkPick(x);
   }
   _trK(n) { return 'h:' + n.k + (window.__majUpText(n.up) ? ':up' : ''); }
   /* notes du projet d'origine, lues seulement quand la ligne est ouverte */
   _loadUp(ev) {
     const n = this._notes[ev.k];
-    if (!n || n.loading || (!n.text && !n.dk) || (n.up && !n.up.err) || this._c.show_upstream === false) return;
+    if (!n || n.loading || (!n.text && !n.dk && !window.__majUpM.man(ev.id)) || (n.up && !n.up.err) || this._c.show_upstream === false) return;
     if (n.up && Date.now() - n.upT < 600000) return;
     const cur = this._hass.states[ev.id], rf = n.dk ? this._dkRef(ev) : window.__majUpM.ref(ev.id, window.__majSlice(n.text, ev.from, ev.to).text, ev.from, ev.to, window.__majOwnRepo(ev.url || (cur && cur.attributes.release_url)));
     if (!rf) return;
