@@ -2892,13 +2892,14 @@ window.__majDock = {
   /* source du changelog d'une image, par ordre : choix à la main (majlinks, clé dk:<image> : owner/nom ou adresse https), correction connue, déduction du nom.
      { repo, url (projet hors GitHub), src : 'man' | 'fix' | 'auto' | '', key, page : page publique de l'image } */
   repo: (h, id) => {
-    const D = window.__majDock, img = D.image(h, id), k = D.imgKey(img), man = String(((window.__majLinks && window.__majLinks.s) || {})['dk:' + k] || ''), pg = D.links(img).page;
+    const D = window.__majDock, img = D.image(h, id), k = D.imgKey(img) || ('id:' + id), man = String(((window.__majLinks && window.__majLinks.s) || {})['dk:' + k] || ''), pg = D.links(img).page;
     if (/^https:[/][/]/i.test(man)) return { repo: '', url: man, src: 'man', key: k, page: pg };
     if (man) return { repo: man, url: '', src: 'man', key: k, page: pg };
     if (D.FIX[k]) return { repo: D.FIX[k], url: '', src: 'fix', key: k, page: pg };
     const im = (D._img || {})[k];
     if (im && im.ok) return { repo: im.repo, url: '', src: 'img', how: im.how, key: k, page: pg };
     const r = D.links(img).repo;
+    if (!r) { const m = /github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/#?]|$)/i.exec(String(((h.states[id] || {}).attributes || {}).release_url || '')); if (m) return { repo: m[1], url: '', src: 'url', key: k, page: pg }; }
     return { repo: r, url: '', src: r ? 'auto' : '', key: k, page: pg };
   },
   _img: {},
@@ -3462,13 +3463,7 @@ class MajHistoCard extends HTMLElement {
     if (this._dkX[ev.id] || ev.ha || this._c.show_upstream === false) return;
     const x = (this._dkX[ev.id] = {});
     try {
-      let repo = window.__majDock.repo(this._hass, ev.id).repo;
-      if (!repo) {
-        const r = await this._hass.callWS({ type: 'update/release_notes', entity_id: ev.id });
-        const txt = typeof r === 'string' ? r : (r && (r.release_notes || r.notes) ? String(r.release_notes || r.notes) : '');
-        const m = /https?:[/][/]github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/](?:releases|tags)\b|[\s)\]>"',;]|$)/i.exec(txt);
-        if (m) repo = m[1];
-      }
+      const repo = window.__majDock.repo(this._hass, ev.id).repo;
       if (!repo) return;
       x.repo = repo;
       if (!/^[vV]?\d+[.]\d+/.test(String(ev.to))) {
@@ -3511,7 +3506,7 @@ class MajHistoCard extends HTMLElement {
         + '<span data-act="dkok" data-k="' + k + '" style="' + lk + ';font-weight:700">Enregistrer</span><span data-act="dkno" data-k="' + k + '" style="' + lk + '">Annuler</span>'
         + (r.src === 'man' ? '<span data-act="dkrm" data-k="' + k + '" style="' + lk + '">Retirer mon choix</span>' : '') + '</div>' + aib + ai + '</div>';
     }
-    const how = { man: 'choisi par toi', fix: 'correction connue', auto: 'déduit du nom de l’image', img: r.how === 'label' ? 'lu dans l’image' : 'trouvé dans la description Docker Hub' }[r.src];
+    const how = { man: 'choisi par toi', fix: 'correction connue', auto: 'déduit du nom de l’image', url: 'lien de la mise à jour dans Home Assistant', img: r.how === 'label' ? 'lu dans l’image' : 'trouvé dans la description Docker Hub' }[r.src];
     const cur = r.repo ? 'Dépôt : <b>' + e(r.repo) + '</b> (' + how + ') · ' : (r.url ? 'Changelog hors GitHub : ' + A(r.url, r.url.replace(/^https:[/][/]/, '')) + ' (' + how + ') · ' : (r.page ? A(r.page, 'Page de l’image') + ' · ' : ''));
     return '<div style="' + sm + '">' + cur + '<span data-act="dkpick" data-k="' + k + '" style="' + lk + '">' + (r.repo || r.url ? 'Changer' : 'Choisir le dépôt') + '</span>' + aib + ai + '</div>';
   }
