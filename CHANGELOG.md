@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 1.13.2
+
+### Ajouté
+- **Applications : choisir soi-même le dépôt du changelog d'origine.** Sous le changelog d'une application (cartes Mises à jour et Historique), une ligne indique le projet d'origine utilisé avec un lien « Changer » (ou « Choisir le dépôt » quand aucun n'est détecté). Le dépôt choisi est enregistré côté serveur (`majlinks`, entrée `up:` suivie de l'entité) et **passe avant** le lien lu dans le changelog de l'application, qui reste le repli. La version visée est celle du titre le plus récent du changelog de l'application, sinon la dernière release du projet.
+
+### Corrigé
+- **Conteneurs : le dépôt choisi s'appliquait un cran trop tard.** La carte relisait le choix avant que le serveur l'ait enregistré, donc l'ancien dépôt restait affiché jusqu'à la relecture suivante. Elle attend maintenant l'enregistrement.
+
 ## 1.13.1
 
 ### Corrigé

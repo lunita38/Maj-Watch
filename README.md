@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.13.1
+## Dernière version : 1.13.2
 
-- **Historique** : un blueprint suivi à la fois par Blueprints Updater et par Spook n'apparaît plus en double ; les deux lignes sont fusionnées (« Aussi vue par Spook »).
+- **Applications** : tu peux choisir toi-même le dépôt du changelog d'origine, qui passe avant le lien lu dans le changelog de l'application. Correctif : le dépôt choisi pour un conteneur s'applique tout de suite.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -202,6 +202,7 @@ Certaines applications (dépôt alexbelgium, par exemple) écrivent seulement «
 - Les alertes sécurité, correctif urgent et rupture tiennent compte de ces notes, pas les prérequis (ils visent rarement Home Assistant). La traduction les inclut.
 - Les requêtes passent par l'intégration (cache et quota communs). Si la version est introuvable ou GitHub injoignable, une ligne le dit et donne le lien.
 - Seuls les liens vers GitHub sont suivis. Option `show_upstream` pour désactiver.
+- **Dépôt choisi à la main** : sous le changelog d'une application, « Changer » ou « Choisir le dépôt » enregistre le projet d'origine (`majlinks`, entrée `up:` + entité). Il passe avant le lien lu dans le changelog de l'application, qui reste le repli ; « Retirer mon choix » revient au lien lu. La version visée est celle du titre le plus récent du changelog de l'application, sinon la dernière release du projet.
 
 ## Prérequis annoncés
 

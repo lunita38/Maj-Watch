@@ -402,7 +402,7 @@ window.__majUpPick = (list, inst, target) => {
 };
 window.__majUpC = {};
 window.__majUpLoad = (ref, inst) => {
-  const key = ref.repo + '|' + ref.v + '|' + (inst || '') + '|' + ref.tag, C = window.__majUpC, MAX = 6;
+  const key = ref.repo + '|' + ref.v + '|' + (inst || '') + '|' + ref.tag + (ref.latest && !ref.v ? '|' + Math.floor(Date.now() / 3600000) : ''), C = window.__majUpC, MAX = 6;
   if (C[key]) return C[key];
   const out = { repo: ref.repo, url: ref.url, v: ref.v, items: [], more: 0, err: '' };
   const body = async tag => {
@@ -412,6 +412,11 @@ window.__majUpLoad = (ref, inst) => {
   };
   return (C[key] = (async () => {
     try {
+      if (ref.latest && !ref.v) {
+        const g0 = await window.__majMkt.gh(ref.repo, 30), l0 = g0.list.filter(z => !z.pre && window.__majVn(z.tag))[0];
+        if (!l0) throw new Error('aucune release publiée');
+        ref = Object.assign({}, ref, { v: l0.tag }); out.v = l0.tag;
+      }
       if (ref.tag) {
         const j = await body(ref.tag);
         out.items = [{ v: ref.v, tag: ref.tag, at: 0, body: String(j.body || ''), pre: false }];
@@ -824,6 +829,48 @@ const mkKV = (key, field) => {
   return S;
 };
 window.__majToast = msg => { const ha = document.querySelector('home-assistant'); if (ha) ha.dispatchEvent(new CustomEvent('hass-notification', { detail: { message: msg }, bubbles: true, composed: true })); };
+/* Dépôt d'origine d'une application choisi à la main (majlinks, clé up:<entité>) : il passe avant le lien lu dans le changelog de l'app, qui reste le repli. */
+window.__majUpM = {
+  edit: null,
+  man: id => String(((window.__majLinks && window.__majLinks.s) || {})['up:' + id] || ''),
+  ref: (id, text, inst, ver, own) => {
+    const repo = window.__majUpM.man(id);
+    if (!repo) return window.__majUpRef(text, inst, ver, own);
+    const lo = window.__majVn(inst);
+    let best = '';
+    String(text || '').split(String.fromCharCode(10)).forEach(l => {
+      const h = /^\s*#{1,6}\s*\[?\s*(?:version\s*)?[vV]?(\d+(?:[.]\d+)+)/.exec(l);
+      if (!h || (lo && !(window.__majVc(h[1], inst) > 0)) || (window.__majVn(ver) && window.__majVc(h[1], ver) > 0)) return;
+      if (!best || window.__majVc(h[1], best) > 0) best = h[1];
+    });
+    return { repo: repo, v: best, tag: '', latest: true, man: true, url: 'https://github.com/' + repo + '/releases' };
+  },
+  html: (id, mode, k, up, isApp) => {
+    if (!isApp) return '';
+    const E = window.__majE, U = window.__majUpM, man = U.man(id), ex = ' data-uid="' + E(id) + '"';
+    const sm = 'font-size:11px;color:var(--secondary-text-color);margin-top:6px', lk = 'cursor:pointer;color:var(--primary-color);text-decoration:underline;touch-action:manipulation';
+    const cur = man || (up && up.repo) || '';
+    if (U.edit === id) {
+      return '<div style="' + sm + '"><div style="margin-bottom:4px">Dépôt GitHub du projet d’origine (<b>owner/nom</b> ou son adresse) :</div><div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">'
+        + '<input data-upin value="' + E(cur) + '" placeholder="owner/nom" autocapitalize="off" autocorrect="off" spellcheck="false" style="flex:1 1 150px;min-width:0;box-sizing:border-box;padding:6px 8px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:var(--primary-text-color);font-size:13px">'
+        + '<span ' + mAtt(mode, 'upok', k, ex) + ' style="' + lk + ';font-weight:700">Enregistrer</span><span ' + mAtt(mode, 'upno', k, ex) + ' style="' + lk + '">Annuler</span>'
+        + (man ? '<span ' + mAtt(mode, 'uprm', k, ex) + ' style="' + lk + '">Retirer mon choix</span>' : '') + '</div></div>';
+    }
+    return '<div style="' + sm + '">' + (cur ? 'Changelog d’origine : <b>' + E(cur) + '</b> (' + (man ? 'choisi par toi' : 'lu dans le changelog de l’app') + ') · ' : 'Aucun projet d’origine détecté · ') + '<span ' + mAtt(mode, 'uppick', k, ex) + ' style="' + lk + '">' + (cur ? 'Changer' : 'Choisir le dépôt') + '</span></div>';
+  },
+  /* done(true) = le dépôt a changé : la carte relit le changelog d'origine */
+  act: async (a, el, done) => {
+    const U = window.__majUpM, id = el.getAttribute('data-uid');
+    if (a === 'uppick') { U.edit = id; done(false); return; }
+    if (a === 'upno') { U.edit = null; done(false); return; }
+    if (a === 'uprm') { await window.__majLinks.patch({}, ['up:' + id]); U.edit = null; window.__majToast('Choix retiré : le lien du changelog de l’app est de nouveau utilisé.'); done(true); return; }
+    const i = el.parentElement && el.parentElement.querySelector('[data-upin]'), raw = i ? String(i.value).trim() : '';
+    const m = /^(?:https?:[/][/])?(?:www[.])?(?:github[.]com[/])?([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/#?].*)?$/i.exec(raw);
+    if (!m) { window.__majToast('Écris le dépôt sous la forme owner/nom.'); return; }
+    await window.__majLinks.patch({ ['up:' + id]: m[1] }, []);
+    U.edit = null; window.__majToast('Dépôt d’origine enregistré : ' + m[1]); done(true);
+  }
+};
 const mAtt = (mode, act, key, extra) => (mode === 'maj' ? 'data-maj="' + act + '" data-mid="' : 'data-act="' + act + '" data-k="') + window.__majE(key) + '"' + (extra || '');
 const mIc = (i, s) => '<ha-icon icon="' + i + '" style="display:flex;--mdc-icon-size:' + s + 'px;width:' + s + 'px;height:' + s + 'px"></ha-icon>';
 
@@ -1521,6 +1568,13 @@ const build = (variables, hass) => {
       ne.tr = { loading: true, ai: ai, name: aiN }; refreshN();
       window.__majTranslate(hh, ai, srcT, lang).then(t => { window.__majTrCache.set(ck, { text: t, at: Date.now() }); ne.tr = { text: t, ai: ai, name: aiN }; ne.showTr = true; refreshN(); })
         .catch(er => { ne.tr = { err: window.__majErr(er), ai: ai, name: aiN }; ne.showTr = false; refreshN(); });
+    } else if (/^up(pick|no|ok|rm)$/.test(a)) {
+      const ne = NOTES[id];
+      if (ne) window.__majUpM.act(a, el, reload => {
+        let n2 = ne;
+        if (reload) { const at = ((hh.states[ne.id] || {}).attributes) || {}; delete NOTES[id]; n2 = fetchNotes(ne.id, at.latest_version, at.installed_version); }
+        deepAll('[data-notes="' + ne.id + '"]').forEach(x => { x.innerHTML = notesHtml(n2); });
+      });
     } else if (a === 'nall') {
       const ne = NOTES[id];
       if (ne) { ne.showAll = !ne.showAll; ne.showTr = false; if (ne.tr && !ne.tr.loading) ne.tr = null; deepAll('[data-notes="' + ne.id + '"]').forEach(x => { x.innerHTML = notesHtml(ne); }); }
@@ -1644,7 +1698,7 @@ const build = (variables, hass) => {
       else if (ais.length) trRow = `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px"><span style="font-size:10.5px;color:var(--secondary-text-color)">Traduire avec</span>${ais.map(x => trBtn('tr', x.name, 'data-ai="' + esc(x.id) + '"')).join('')}${tr.text ? trBtn('trsw', 'Voir la dernière traduction') : ''}${tr.err ? `<span style="flex:1 0 100%;font-size:10.5px;color:var(--error-color)">Traduction impossible : ${esc(tr.err)}</span>` : ''}</div>`;
     }
     if (e.showTr && tr.text) return cutB + trRow + window.__majMd(tr.text);
-    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`) + (v.show_upstream !== false ? window.__majUpHtml(e.up) : '');
+    return cutB + trRow + (ls.length ? window.__majMd(e.showAll && e.full != null ? e.full : e.text) : `<div style="font-size:11px;color:var(--secondary-text-color)">Aucune note de version fournie.${e.keys ? ' (format : ' + esc(e.keys) + ')' : ''}</div>`) + (v.show_upstream !== false ? window.__majUpHtml(e.up) + window.__majUpM.html(e.id, 'maj', e.key, e.up, !!hass.states[e.id] && window.__majGrp(hass, hass.states[e.id]) === 'app') : '');
   };
   const toText = r => {
     if (typeof r === 'string') return r;
@@ -1681,7 +1735,7 @@ const build = (variables, hass) => {
     try {
       lim(() => hass.callWS({ type: 'update/release_notes', entity_id: id }))
         .then(r => { e.full = toText(r); e.sl = window.__majSlice(e.full, inst, ver); e.text = e.sl.text; e.keys = (r && typeof r === 'object') ? Object.keys(r).join(',') : typeof r;
-          e.rf = v.show_upstream === false ? null : window.__majUpRef(e.text, inst, ver, window.__majOwnRepo(((hass.states[id] || {}).attributes || {}).release_url));
+          e.rf = v.show_upstream === false ? null : window.__majUpM.ref(id, e.text, inst, ver, window.__majOwnRepo(((hass.states[id] || {}).attributes || {}).release_url));
           e.done = done;
           if (e.rf) loadUp(e);
           done();
@@ -3328,10 +3382,10 @@ class MajHistoCard extends HTMLElement {
     if (trT) return bar + window.__majMd(trT);
     this._hw = {};
     const bodyH = window.__majMd(n.text, { txt: t => this._hl(t) });
-    return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up);
+    return bar + this._hwHtml() + bodyH + window.__majUpHtml(n.up) + (this._c.show_upstream !== false && n.id && this._hass.states[n.id] ? window.__majUpM.html(n.id, 'act', n.k, n.up, window.__majGrp(this._hass, this._hass.states[n.id]) === 'app') : '');
   }
   /* choix de la source d'un changelog d'image : enregistré côté serveur (majlinks, clé dk:<image>), donc sur tous les appareils */
-  _dkAct(a, k, aiId) {
+  async _dkAct(a, k, aiId) {
     const n = this._notes[k], x = n && n.dk, el = this._root.querySelector('[data-notes="' + k + '"]');
     if (!x) return;
     this._dkAi = this._dkAi || {};
@@ -3355,14 +3409,14 @@ class MajHistoCard extends HTMLElement {
     if (a === 'dkuse') {
       const q = (this._dkAi[x.id] || {}).res, v = q && (q.repo && q.chk && q.chk.ok ? q.repo : q.url);
       if (!v) return;
-      window.__majLinks.patch({ ['dk:' + key]: v }, []); done('Enregistré : ' + v); return;
+      await window.__majLinks.patch({ ['dk:' + key]: v }, []); done('Enregistré : ' + v); return;
     }
-    if (a === 'dkrm') { window.__majLinks.patch({}, ['dk:' + key]); done('Choix retiré : la source est de nouveau déduite.'); return; }
+    if (a === 'dkrm') { await window.__majLinks.patch({}, ['dk:' + key]); done('Choix retiré : la source est de nouveau déduite.'); return; }
     const i = el && el.querySelector('[data-dkin]'), raw = i ? String(i.value).trim() : '';
     const gh = /^(?:https?:[/][/])?(?:www[.])?github[.]com[/]([\w.-]+[/][\w.-]+?)(?:[.]git)?(?:[/#?].*)?$/i.exec(raw) || /^([\w.-]+[/][\w.-]+)$/.exec(raw);
     const v = gh ? gh[1] : (/^https:[/][/][^\s]+$/i.test(raw) ? raw : '');
     if (!v) { window.__majToast('Écris owner/nom, ou une adresse qui commence par https://'); return; }
-    window.__majLinks.patch({ ['dk:' + key]: v }, []);
+    await window.__majLinks.patch({ ['dk:' + key]: v }, []);
     done('Enregistré : ' + v);
   }
   /* changelog hors GitHub : lu par Home Assistant (flux Atom/RSS, Markdown ou page Web), le navigateur n'en a pas le droit */
@@ -3480,7 +3534,7 @@ class MajHistoCard extends HTMLElement {
     const n = this._notes[ev.k];
     if (!n || n.loading || (!n.text && !n.dk) || (n.up && !n.up.err) || this._c.show_upstream === false) return;
     if (n.up && Date.now() - n.upT < 600000) return;
-    const cur = this._hass.states[ev.id], rf = n.dk ? this._dkRef(ev) : window.__majUpRef(window.__majSlice(n.text, ev.from, ev.to).text, ev.from, ev.to, window.__majOwnRepo(ev.url || (cur && cur.attributes.release_url)));
+    const cur = this._hass.states[ev.id], rf = n.dk ? this._dkRef(ev) : window.__majUpM.ref(ev.id, window.__majSlice(n.text, ev.from, ev.to).text, ev.from, ev.to, window.__majOwnRepo(ev.url || (cur && cur.attributes.release_url)));
     if (!rf) return;
     n.up = { loading: true, repo: rf.repo, url: rf.url, items: [] }; n.upT = Date.now();
     const show = () => { const el = this._root && this._root.querySelector('[data-notes="' + ev.k + '"]'); if (el) el.innerHTML = this._notesHtml(n); };
@@ -3489,7 +3543,7 @@ class MajHistoCard extends HTMLElement {
   }
   async _loadNotes(ev) {
     if (this._notes[ev.k]) return;
-    const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url, k: ev.k });
+    const n = (this._notes[ev.k] = { loading: true, text: '', none: false, url: ev.url, k: ev.k, id: ev.id, ev: ev });
     const h = this._hass;
     if (ev.dock) { n.loading = false; n.dk = ev; this._dkResolve(ev); return; }
     const st = (this._nst || {})[ev.k];
@@ -3543,6 +3597,16 @@ class MajHistoCard extends HTMLElement {
     if (a === 'fbdel') { window.__majTasks.fbDel(k); return; }
     if (a === 'tdone') { window.__majTasks.done(k); return; }
     if (a === 'open') { window.open(t.getAttribute('data-url'), '_blank', 'noopener'); return; }
+    if (/^up(pick|no|ok|rm)$/.test(a)) {
+      const n = this._notes[k];
+      if (n) window.__majUpM.act(a, t, reload => {
+        const el = this._root.querySelector('[data-notes="' + k + '"]');
+        if (reload) { n.up = null; n.upT = 0; }
+        if (el) el.innerHTML = this._notesHtml(n);
+        if (reload && n.ev) this._loadUp(n.ev);
+      });
+      return;
+    }
     if (/^dk(pick|no|ok|rm|ai|use|ign)$/.test(a)) { this._dkAct(a, k, t.getAttribute('data-ai')); return; }
     if (a === 'eltx') { this._el = null; this._render(); return; }
     if (a === 'more') { this._lim = (this._lim || 150) + 150; this._render(); return; }
