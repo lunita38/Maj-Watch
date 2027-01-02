@@ -143,7 +143,11 @@ async def info(session: Any, image: str) -> dict[str, Any]:
             out["desc"] = str(d.get("description") or "")[:300]
             if not out["repo"]:
                 r = _repo_from(str(d.get("full_description") or ""))
-                if r:
+                # la description cite souvent d'autres projets (docker/compose, watchtower…) : on ne garde que
+                # un dépôt dont le nom ressemble à celui de l'image
+                nm = re.sub(r"[^a-z0-9]", "", name.lower())
+                rn = re.sub(r"[^a-z0-9]", "", r.split("/")[-1].lower()) if r else ""
+                if r and nm and rn and (nm in rn or rn in nm):
                     out["repo"], out["how"] = r, "description"
         except (ValueError, OSError, KeyError, TypeError, AttributeError):
             pass

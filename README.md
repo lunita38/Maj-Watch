@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.13.1
+## Dernière version : 1.13.2
 
-- **Historique** : un blueprint suivi à la fois par Blueprints Updater et par Spook n'apparaît plus en double ; les deux lignes sont fusionnées (« Aussi vue par Spook »).
+- **Applications** : tu peux choisir toi-même le dépôt du changelog d'origine, qui passe avant le lien lu dans le changelog de l'application. Correctif : le dépôt choisi pour un conteneur s'applique tout de suite.
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
@@ -94,7 +94,7 @@ Une image `latest` remplacée sans changer de numéro apparaît comme « nouvell
 
 ### Source du changelog d'un conteneur
 
-Le dépôt est cherché dans cet ordre : ton choix, la petite table de corrections intégrée, puis ce que Home Assistant lit dans l'image (étiquette `org.opencontainers.image.source` et description Docker Hub, via `maj_watch/image_info`, Docker Hub et ghcr.io seulement, sans identifiant, cache 6 h ; le dépôt doit exister sur GitHub avec des releases), enfin le nom de l'image (`ghcr.io/x/y`, `x/y`, `lscr.io/linuxserver/y`). Sans dépôt, la ligne affiche les derniers tags Docker Hub avec leur date. Quand ce n'est pas le bon, ou qu'il n'y en a pas, la ligne sous le changelog permet de :
+Le dépôt est cherché dans cet ordre : ton choix, la petite table de corrections intégrée, puis ce que Home Assistant lit dans l'image (étiquette `org.opencontainers.image.source` et description Docker Hub, via `maj_watch/image_info`, Docker Hub et ghcr.io seulement, sans identifiant, cache 6 h ; le dépôt doit exister sur GitHub avec des releases), ensuite le nom de l'image (`ghcr.io/x/y`, `x/y`, `lscr.io/linuxserver/y`) et, pour un élément Dockhand sans image, le lien GitHub de sa mise à jour. Un dépôt lu dans la description Docker Hub n'est gardé que si son nom ressemble à celui de l'image. Sans dépôt, la ligne affiche les derniers tags Docker Hub avec leur date. Quand ce n'est pas le bon, ou qu'il n'y en a pas, la ligne sous le changelog permet de :
 
 - **saisir** le dépôt (`owner/nom` ou son adresse GitHub) ou, pour un projet hors GitHub, l'adresse de son changelog (flux Atom/RSS, fichier Markdown ou page Web), que Home Assistant lit pour la carte (commande `maj_watch/web_changelog` : https seulement, réseau privé refusé, 1 Mo et 12 s maximum, cache de 3 h) ;
 - **demander à une IA** (un bouton par entité `ai_task`) : seul le nom de l'image part chez elle, le dépôt proposé est vérifié sur GitHub, et rien n'est gardé sans « Utiliser » ;
@@ -202,6 +202,7 @@ Certaines applications (dépôt alexbelgium, par exemple) écrivent seulement «
 - Les alertes sécurité, correctif urgent et rupture tiennent compte de ces notes, pas les prérequis (ils visent rarement Home Assistant). La traduction les inclut.
 - Les requêtes passent par l'intégration (cache et quota communs). Si la version est introuvable ou GitHub injoignable, une ligne le dit et donne le lien.
 - Seuls les liens vers GitHub sont suivis. Option `show_upstream` pour désactiver.
+- **Dépôt choisi à la main** : sous le changelog d'une application, « Changer » ou « Choisir le dépôt » enregistre le projet d'origine (`majlinks`, entrée `up:` + entité). Il passe avant le lien lu dans le changelog de l'application, qui reste le repli ; « Retirer mon choix » revient au lien lu. Quand ni l'application ni l'image ne donnent de changelog exploitable, un bandeau « Changelog non trouvé » le dit en haut de la ligne ouverte (à chercher à la main ou à désigner), avec un lien vers la page de la version ou de l'image. Le formulaire « Choisir le dépôt » d'une application propose le projet déclaré par le Superviseur et un bouton « Demander à l'IA » (proposition vérifiée sur GitHub, à valider avec « Utiliser »). « Ne plus signaler » masque le bandeau pour un élément (« Le réafficher » le rétablit). La version visée est celle du titre le plus récent du changelog de l'application, sinon la dernière release du projet.
 
 ## Prérequis annoncés
 

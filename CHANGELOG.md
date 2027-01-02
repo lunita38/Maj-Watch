@@ -1,5 +1,22 @@
 # Journal des versions
 
+## 1.13.2
+
+### Ajouté
+- **Applications : choisir soi-même le dépôt du changelog d'origine.** Sous le changelog d'une application (cartes Mises à jour et Historique), une ligne indique le projet d'origine utilisé avec un lien « Changer » (ou « Choisir le dépôt » quand aucun n'est détecté). Le dépôt choisi est enregistré côté serveur (`majlinks`, entrée `up:` suivie de l'entité) et **passe avant** le lien lu dans le changelog de l'application, qui reste le repli. La version visée est celle du titre le plus récent du changelog de l'application, sinon la dernière release du projet.
+
+- **Bandeau « Changelog non trouvé »** (cartes Mises à jour et Historique) sur les éléments dont le changelog n'est ni détecté ni désigné : une application sans note (ou avec 3 lignes au plus) et sans projet d'origine détecté ; un conteneur dont l'image ne donne ni dépôt ni numéro de version, dont le dépôt n'existe pas ou n'a publié aucune note. Il propose un lien vers la page de l'image ou de la version, et renvoie à « Choisir le dépôt » juste en dessous. Il se calcule à l'ouverture de la ligne. Les applications dont les notes sont volontairement courtes (une seule ligne « Update X to vN ») le déclenchent aussi.
+- Un dépôt d'origine désigné est maintenant lu même quand l'application n'a aucune note.
+- **Applications : aides pour choisir le dépôt.** Dans le formulaire « Choisir le dépôt » : une **suggestion du Superviseur** (adresse du projet déclarée par l'application, gardée si c'est un dépôt GitHub qui publie des releases) et un bouton **« Demander à l'IA »** par entité `ai_task` (seul le nom de l'application part chez elle). Les deux propositions sont vérifiées sur GitHub et rien n'est enregistré sans « Utiliser ».
+- **« Ne plus signaler »** dans le bandeau « Changelog non trouvé » : masque le bandeau pour un élément (clé `nl:` + entité dans `majlinks`, même choix sur tous tes appareils). Une ligne discrète « Le réafficher » le rétablit.
+
+### Modifié
+- **Conteneurs : le repli sur le lien GitHub des notes de Dockhand (1.10.1) est retiré**, il n'a plus d'usage : ces notes ne contiennent que « Image : nom ». À la place, un élément Dockhand sans image (Dockhand lui-même) prend le dépôt du lien de sa mise à jour dans Home Assistant.
+
+### Corrigé
+- **Conteneurs : un faux dépôt lu dans la description Docker Hub n'est plus retenu** (PostgreSQL pointait vers docker/compose). Un dépôt trouvé dans la description doit maintenant ressembler au nom de l'image ; celui de l'étiquette de l'image reste prioritaire.
+- **Conteneurs : le dépôt choisi s'appliquait un cran trop tard.** La carte relisait le choix avant que le serveur l'ait enregistré, donc l'ancien dépôt restait affiché jusqu'à la relecture suivante. Elle attend maintenant l'enregistrement.
+
 ## 1.13.1
 
 ### Corrigé
