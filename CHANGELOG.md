@@ -7,6 +7,8 @@
 
 - **Bandeau « Changelog non trouvé »** (cartes Mises à jour et Historique) sur les éléments dont le changelog n'est ni détecté ni désigné : une application sans note (ou avec 3 lignes au plus) et sans projet d'origine détecté ; un conteneur dont l'image ne donne ni dépôt ni numéro de version, dont le dépôt n'existe pas ou n'a publié aucune note. Il propose un lien vers la page de l'image ou de la version, et renvoie à « Choisir le dépôt » juste en dessous. Il se calcule à l'ouverture de la ligne. Les applications dont les notes sont volontairement courtes (une seule ligne « Update X to vN ») le déclenchent aussi.
 - Un dépôt d'origine désigné est maintenant lu même quand l'application n'a aucune note.
+- **Applications : aides pour choisir le dépôt.** Dans le formulaire « Choisir le dépôt » : une **suggestion du Superviseur** (adresse du projet déclarée par l'application, gardée si c'est un dépôt GitHub qui publie des releases) et un bouton **« Demander à l'IA »** par entité `ai_task` (seul le nom de l'application part chez elle). Les deux propositions sont vérifiées sur GitHub et rien n'est enregistré sans « Utiliser ».
+- **« Ne plus signaler »** dans le bandeau « Changelog non trouvé » : masque le bandeau pour un élément (clé `nl:` + entité dans `majlinks`, même choix sur tous tes appareils). Une ligne discrète « Le réafficher » le rétablit.
 
 ### Modifié
 - **Conteneurs : le repli sur le lien GitHub des notes de Dockhand (1.10.1) est retiré**, il n'a plus d'usage : ces notes ne contiennent que « Image : nom ». À la place, un élément Dockhand sans image (Dockhand lui-même) prend le dépôt du lien de sa mise à jour dans Home Assistant.
