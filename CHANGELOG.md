@@ -1,6 +1,6 @@
 # Journal des versions
 
-## Non publié
+## 1.13.1
 
 ### Corrigé
 - **Historique : un blueprint n'apparaît plus en double.** Un même blueprint était suivi par deux entités « mise à jour » (celle de Blueprints Updater et celle de Spook, même nom) et s'affichait deux fois à quelques minutes d'écart. Les deux lignes sont maintenant fusionnées (celle de Blueprints Updater est gardée, avec la mention « Aussi vue par Spook »).

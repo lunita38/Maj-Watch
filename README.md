@@ -17,9 +17,9 @@ avec un cache partagé et un quota commun, pour alimenter une vue « MAJ »
 - une entité `ai_task` (Home Assistant 2025.8 ou plus) pour traduire les changelogs ;
 - l'intégration Dockhand (personnalisée) pour suivre les conteneurs Docker dans l'Historique.
 
-## Dernière version : 1.13.0
+## Dernière version : 1.13.1
 
-- **Historique, conteneurs** : tu peux choisir toi-même le dépôt GitHub (ou l'adresse du changelog, lue par Home Assistant) d'une image, et demander à une IA de le chercher (vérifié sur GitHub avant d'être proposé). Des corrections intégrées couvrent AdGuard Home, Portainer, Gitea, etc.
+- **Historique** : un blueprint suivi à la fois par Blueprints Updater et par Spook n'apparaît plus en double ; les deux lignes sont fusionnées (« Aussi vue par Spook »).
 
 Historique complet des versions : [CHANGELOG.md](CHANGELOG.md).
 
